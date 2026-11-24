@@ -81,7 +81,7 @@ repo 裡**沒有**的：以上表格的任何一項實際內容。`.gitignore` �
    寫到一半登入過期的話，內容會留在頁面上：可以先複製，再在同一頁重新輸入合言葉，不用離開頁面（見「防護一覽」的「寫到一半的回覆」）。
 4. **不能**讀任何回覆（包含自己送出的）、不能修改或刪除任何東西。訪客端沒有這些網址。
 
-持有同一組合言葉的人權限都一樣。網站**不會**、也無法知道對方是誰：管理頁會把回覆標示為「來自持有訪客密碼的人，身分未經驗證」，不會標成「彩花本人」。
+持有同一組合言葉的人權限都一樣。網站**不會**、也無法知道對方是誰：管理頁會把回覆標示為「來自持有訪客密碼的人，身分未經驗證」，不會標成「彩花本人」。「密碼與登入」那一頁的「目前有效的訪客登入」同樣不能拿來判斷誰來過（見「[日常操作](#日常操作)」）。
 
 **站主（管理者）**
 
@@ -307,25 +307,48 @@ Codex 複核 `cd7d3c7` 之後提出的文字修整（`shared/i18n.js`）。上�
 
 管理頁看得到所有回覆與照片，所以管理者的登入要兩個步驟，而且第二個步驟要由 Cloudflare Access **強制**——不是「我用的帳號本來就有兩步驟」。
 
+這一節在 2026-11-25 依當天的官方文件重新核對過（讀的是官方文件的原始檔；出處在「[查證過的 Cloudflare 資料](#查證過的-cloudflare-資料)」）。後台實際的字樣以站主帳號裡看到的為準。
+
 ### 選用的做法：Access 的 independent MFA
 
 Cloudflare Access 可以在登入方式之外，自己再要求一個第二因子（驗證器 App 的一次性密碼、安全金鑰、或裝置的生物辨識），不依賴登入用的那個帳號。官方文件把它叫 independent MFA，分三層設定：
 
-| 層 | 在哪裡設定（依官方文件的名稱；後台實際的字樣以看到的為準） | 這個專案要設成什麼 |
+| 層 | 在哪裡設定 | 這個專案要設成什麼 |
 | --- | --- | --- |
-| 組織 | Zero Trust → Access controls → Access settings → **Allow multi-factor authentication (MFA)** | 勾選要允許的方法（Authenticator application；有安全金鑰的話加上 Security key），設定 **Authentication duration**，儲存。這一層沒開，下面兩層就沒有東西可以選。**Apply global MFA settings by default** 建議也打開：帳號下之後新增的 Access 應用程式預設都會要求第二因子 |
-| 應用程式 | Zero Trust → Access controls → Applications → 管理端那一個 → Edit → Authentication → **MFA** 分頁 | 選 **Custom MFA settings**，**Authentication duration** 選 **Require every login**（每次登入 Access 都要第二因子）。不可以是 **Disable MFA** |
-| 政策 | Zero Trust → Access controls → Policies → 管理端的那一條 Allow 政策 → Edit → **Multi-factor authentication (MFA)** | **Custom MFA settings** 或 **Respect global enforcement setting**。不可以是 **Disable MFA** |
+| 組織 | Zero Trust → Access controls → Access settings → **Allow multi-factor authentication (MFA)** | 勾選要允許的方法（Authenticator application；要用 Touch ID 或安全金鑰當備用的話，加上 Biometrics 或 Security key），**Authentication duration** 選 **Require every login**，打開 **Apply global MFA settings by default**，儲存。**Use identity provider MFA** 保持關閉（打開的話，登入方式回報做過 MFA 時會略過這裡的第二因子）。這一層沒開，下面兩層就沒有東西可以選 |
+| 應用程式 | Zero Trust → Access controls → Applications → 管理端那一個 → **Edit** → 往下到 **Authentication** → **MFA** 分頁 | 選 **Custom MFA settings**，方法和組織層相同，**Authentication duration** 選 **Require every login**。不可以是 **Disable MFA** |
+| 政策 | Zero Trust → Access controls → Policies → 管理端的那一條 Allow 政策 → **Edit** → **Multi-factor authentication (MFA)** | 選 **Custom MFA settings**，方法與 **Require every login** 和應用程式層相同（維持預設的 **Respect global enforcement setting** 也可以，它會沿用應用程式層的設定）。不可以是 **Disable MFA** |
 
-**覆蓋關係：政策 ＞ 應用程式 ＞ 組織。** 下層有明確設定時，蓋過上層。所以：
+**哪一層說了算**（官方文件「Enforce MFA」的說法）：
 
-- 應用程式選了 Custom MFA settings、政策卻選 Disable MFA → 結果是**不需要**第二因子（政策贏）。
-- 應用程式與政策都選 Respect global enforcement setting → 看組織那一層有沒有打開 Apply global MFA settings by default；沒打開就是不需要。
-- 所以三層都要看，而且最後要用實際登入來確認（下面的驗收）。
+- **允許的方法**與**驗證的有效時間**，是政策 ＞ 應用程式 ＞ 組織：下層有設定就用下層的。
+- **要不要第二因子不是這樣算的。** 瀏覽器用的應用程式，只要**應用程式**或**符合的那一條政策**任何一層選了 Disable MFA，就會略過 independent MFA；政策選 Custom MFA settings **不會**把在應用程式層停用的 MFA 重新打開。
+- 應用程式與政策都是 Respect global enforcement setting 的話，看組織層有沒有打開 Apply global MFA settings by default；沒打開就不會要求。
 
-註冊驗證器：登入 `https://<團隊名稱>.cloudflareaccess.com`，在 Account → MFA devices → Add an MFA device 新增（官方文件也給了直接的網址 `…cloudflareaccess.com/AddMfaDevice`）。**驗證器 App（TOTP）每個人同時只能註冊一個**；安全金鑰與裝置的生物辨識可以註冊多個。所以備用請註冊**另一種**方式（組織層要先允許那一種方法）。註冊之後，請在 MFA devices 的清單裡確認它真的在上面，再把應用程式設成每次登入都要第二因子。
+所以這個專案三層都明確設成「要」，不依賴誰蓋過誰。設定之後還要做兩件事才算數：
 
-全部遺失時：用 Cloudflare 帳號到後台 Zero Trust → Team & Resources → Users → 該使用者 → MFA devices → Delete，刪掉之後重新註冊。這條路要靠 Cloudflare 帳號本身的登入，所以帳號的兩步驟驗證與備用碼要保管好。
+1. **回到每一層重新打開畫面，把實際存下來的選項讀一次**，記在 [ACCEPTANCE.md 的 B-1](ACCEPTANCE.md#b-1-管理端access-與第二因子)。應用程式或政策任何一層是 Disable MFA，或組織層沒有允許的方法，都不算完成。
+2. 用全新的登入狀態實際登入（下面的「必要驗收」）。
+
+**Require every login 擋的是什麼**：官方文件說，MFA 的有效時間只在登入 Access 的流程裡檢查，不影響已經登入的工作階段。所以它的意思是「每一次登入 Access 都要第二因子」；已經登入、還沒到期的工作階段不會再被問一次。Access 的登入狀態有兩份：一份存在團隊網域，是所有 Access 應用程式共用的第一個步驟（預設 24 小時）；一份存在管理端的網址，是這個應用程式自己的（預設 24 小時）。驗收因此一定要從沒有任何登入狀態的瀏覽器開始。
+
+### 註冊驗證器
+
+驗證器是在 **App Launcher**（`https://<團隊名稱>.cloudflareaccess.com`）註冊的。App Launcher 預設是關閉的，要先開：
+
+1. Zero Trust → Access controls → Access settings → **Manage your App Launcher** 那張卡片 → **Manage**。
+2. **Policies** 分頁：放一條 Allow 政策，只允許站主的信箱。**這一條要另外建，不要和管理端共用**：管理端那一條設了 Custom MFA settings，掛到 App Launcher 上會怎樣官方文件沒有寫，分開兩條就不用猜。App Launcher 這一條的 MFA 選項維持預設。**Authentication** 分頁選登入方式，儲存。
+3. 打開 `https://<團隊名稱>.cloudflareaccess.com`，完成第一個登入步驟 → **Account** → **MFA devices** → **Add an MFA device**（官方文件也給了直接的網址 `…cloudflareaccess.com/AddMfaDevice`）。
+4. 選 **Authenticator application**，用驗證器 App 掃 QR code，輸入 6 位數的驗證碼完成註冊。**QR code 與 setup key 就是這個第二因子本身**：不要截圖、不要貼到任何地方、不要讓它進到會同步到雲端的相簿。
+5. 註冊之後，在 MFA devices 的清單裡確認它真的在上面。
+
+要知道的幾件事（官方文件寫的）：
+
+- **App Launcher 不受全域 MFA 要求的限制**，這樣還沒有驗證器的人才進得去註冊。註冊**第一個**驗證器不需要第二因子；已經有驗證器之後，新增或移除都要先用現有的驗證器驗證（驗證之後 10 分鐘內、同一個裝置上可以繼續操作）。
+- 所以從「App Launcher 打開」到「第一個驗證器註冊完成」之間，只靠第一個步驟就能替這個帳號註冊驗證器。開了就馬上註冊。
+- **驗證器 App（TOTP）每個人同時只能有一個。** 要放在兩個裝置上，就在註冊的時候用兩個裝置掃同一個 QR code；之後要換，先刪除再重新註冊。安全金鑰與生物辨識可以註冊多個。
+- **備用的辦法**擇一：註冊時用第二個裝置掃同一個 QR code；或另外註冊一種方式（例如 Mac 的 Touch ID：Biometrics → Register biometrics。組織、應用程式、政策三層都要允許那一種方法）。
+- **全部遺失時**：用 Cloudflare 帳號到後台 Zero Trust → Team & Resources → Users → 該使用者 → MFA devices → Delete。官方文件說，刪除之後使用者打開受保護的應用程式時，會拿到重新註冊的連結。也就是說，沒有任何驗證器的帳號，通過第一個步驟就可以註冊新的。這條復原的路是靠 Cloudflare 帳號本身的登入在保護，所以帳號的兩步驟驗證與備用碼要保管好；下面的「必要驗收」也要在驗證器註冊**之後**才做。
 
 ### 不算數的
 
@@ -335,32 +358,72 @@ Cloudflare Access 可以在登入方式之外，自己再要求一個第二因�
 - Cloudflare 帳號有開兩步驟驗證（那是保護後台，不是保護管理頁的登入）。
 - 寄到信箱的一次性驗證碼（One-time PIN）。它是一種登入方式，只有一個因子。
 - 用 Cloudflare 帳號登入（建立 Zero Trust 組織時預設的登入方式）。它同樣只是第一個步驟。
+- 登入了 App Launcher。App Launcher 不要求第二因子。
 
 （Access 另外有一種「要求登入方式回報用了 MFA」的政策規則，官方文件說只支援 Okta、Microsoft Entra ID、OIDC 與 SAML 這幾種登入方式；個人用的 Google、GitHub、信箱驗證碼不適用，所以這裡不用它。）
 
+### 分開確認的三件事：設定值、本人登入、第二因子
+
+管理端啟用 Access 之後，沒有登入的請求會收到 302，被轉到團隊的登入頁。**這只表示「未登入的請求會被轉向 Access」。** 那是 Access 在 Worker 前面做的事，請求還沒到 Worker。它不能證明 Worker 裡的三個設定值是對的，不能證明站主本人登得進去，也不能證明第二因子有被強制。這幾件事要分開確認，各自記在 ACCEPTANCE.md 的 B-1：
+
+| 要確認的 | 怎麼確認 | 這一項證明不了的 |
+| --- | --- | --- |
+| 未登入的請求會轉向 Access，目的地是自己的團隊登入頁 | 不帶任何 cookie 取一次管理端的網址（`curl`，或 `check_deployed.mjs --team-domain …`）：302；`Location` 的主機是 `<團隊名稱>.cloudflareaccess.com`，路徑以 `/cdn-cgi/access/login/` 開頭 | 設定值、本人登入、第二因子 |
+| `POLICY_AUD` | 完成兩個步驟的登入之後，管理頁打得開。不對的話是 `Forbidden (aud-mismatch)`，下一行會列出實際的 AUD | — |
+| `ADMIN_EMAILS` | 管理頁打得開，而且右上角顯示的是站主的信箱。不對的話是 `Forbidden (not-allowed)` | 別的信箱會不會被 Worker 拒絕：正式環境沒有第二個通得過 Access 的身分可以試（本機測試有涵蓋） |
+| `TEAM_DOMAIN` | 值是 `https://` 加上那個 302 的主機名稱，輸入的時候核對。存進去之後讀不回來 | 見下面 |
+| 本人登入 | 用站主的信箱走完 Access 的登入，進到管理頁，頁面上顯示的信箱是站主的 | — |
+| 第二因子有被強制 | 下面的「必要驗收」 | — |
+
+**`TEAM_DOMAIN` 什麼時候會被用到。** 管理端的身分有兩個來源（見「[誰可以做什麼](#誰可以做什麼)」）。Access 直接掛在 Worker 上時，身分來自平台提供的 `ctx.access`，程式比對的是 AUD 與信箱，**不讀 `TEAM_DOMAIN`**。以網址為單位的 Access 應用程式才是驗證標頭裡的憑證，那時候 `TEAM_DOMAIN` 不對就進不去（`Forbidden (invalid-token)` 或 `not-configured`）。所以用第一種掛法時，`TEAM_DOMAIN` 的值沒有辦法靠行為確認，紀錄裡寫「未驗證（這種掛法不讀這個值）」，不要寫通過。（官方文件說，有設定 Static Assets 的 Worker 拿不到 `ctx.access`；管理端沒有設定 Static Assets，頁面用的樣式與腳本是打包在程式裡的。）
+
+想知道實際走的是哪一個來源，可以在登入之後故意把 `POLICY_AUD` 設成錯的值一次（例如 `wrong`），重新整理管理頁，看 `Forbidden (aud-mismatch)` 下面那一行：
+
+- 「這個請求通過的 Access 應用程式的 AUD 是…」→ 來源是 `ctx.access`。
+- 「憑證的 AUD 是…」→ 來源是標頭裡的憑證。
+
+看完把 `POLICY_AUD` 改回正確的值，確認管理頁又打得開。這一步同時確認了「AUD 不對時 Worker 真的會拒絕」。它不是必要項目。
+
 ### 必要驗收：沒有完成第二因子，進不了管理端
 
-正式照片匯入之前一定要做，結果記在 ACCEPTANCE.md：
+正式照片匯入之前一定要做，結果記在 ACCEPTANCE.md 的 B-1。**前提**：三層設定已經讀回來確認過；驗證器已經註冊，而且在 MFA devices 的清單裡。
 
-1. 開一個無痕視窗，打開管理端的網址。應該被轉到 `<團隊名稱>.cloudflareaccess.com` 的登入頁。
-2. 完成第一個登入步驟（信箱驗證碼或 Google／GitHub）。
+每一輪都從**全新的登入狀態**開始：把無痕（私密瀏覽）視窗全部關掉之後新開一個，或用一個從來沒有登入過 Access 的瀏覽器設定檔。平常用的視窗如果登入過 App Launcher 或管理端，登入狀態會留著，不能拿來做這個驗收。
+
+**第一輪：直接打開管理端**
+
+1. 新的無痕視窗，打開管理端的網址。應該被轉到 `<團隊名稱>.cloudflareaccess.com` 的登入頁（這一步只記為「未登入的請求會轉向 Access」）。
+2. 完成第一個登入步驟（信箱驗證碼，或後台設定的其他登入方式）。
 3. 出現第二因子的畫面時，**不要完成**，分別試：
    - 輸入錯的驗證碼 → 應該被拒絕，看不到管理頁。
-   - 不輸入，直接在網址列再打開一次管理端的網址（以及 `/photos`、`/export.json`）→ 應該還是停在 Access，看不到管理頁、也下載不到任何東西。
-4. 這時候在另一個終端機開著 `npx wrangler tail ayaka-room-admin` 看：不應該出現任何成功（200）的請求。
-5. 完成第二因子 → 這時才看得到管理頁。
-6. 登出（管理頁右上角）後重新打開 → 又要兩個步驟。
-7. 到 Zero Trust 後台看 Access 的登入紀錄，把看得到的記下來。輸入錯的驗證碼不一定會留下紀錄（見下面「文件上查不到」），看不到那幾次時不代表第二因子沒有擋住——以第 3、4 步實際看到的為準。
+   - 不輸入，在同一個分頁的網址列直接打開管理端的網址，以及 `/photos`、`/export.json` → 應該還是停在 Access，看不到管理頁、也下載不到任何東西。
+4. 這段時間在另一個終端機開著 `npx wrangler tail ayaka-room-admin`：不應該出現任何請求（被 Access 擋下的請求到不了 Worker）。
+5. 完成第二因子 → 這時才看得到管理頁，右上角是站主的信箱。
+6. 按管理頁右上角的登出，重新打開管理端 → 第一個步驟與第二因子都要再做一次。（登出會撤銷這個使用者在 Access 的登入；官方文件說撤銷之後最多大約一分鐘內不能再登入，看到錯誤訊息先等一下再試。）
 
-第 3 步只要有任何一種情況看得到管理頁，就表示第二因子沒有被強制：回頭檢查三層設定，修好之前不要放真正的內容。
+**第二輪：先只登入 App Launcher**
+
+第一個步驟的登入狀態是所有 Access 應用程式共用的，而 App Launcher 不要求第二因子。所以還要確認「已經用第一個步驟登入的瀏覽器，打開管理端時仍然要第二因子」：
+
+7. 再開一個全新的無痕視窗，打開 `https://<團隊名稱>.cloudflareaccess.com`，只完成第一個登入步驟，看到 App Launcher。
+8. 在同一個分頁打開管理端的網址 → 應該出現第二因子的畫面。不完成，重做第 3 步的兩種嘗試，都看不到管理頁；`wrangler tail` 同樣沒有請求。
+
+**最後**
+
+9. 到 Zero Trust 後台看 Access 的登入紀錄，把看得到的記下來。輸入錯的驗證碼不一定會留下紀錄（見下面「文件上查不到」），看不到那幾次時不代表第二因子沒有擋住——以第 3、4、8 步實際看到的為準。
+
+第 3 步或第 8 步只要有任何一種情況看得到管理頁，就表示第二因子沒有被強制：回頭檢查三層設定（特別是應用程式與政策有沒有任何一層是 Disable MFA），修好之前不要放真正的內容。
 
 ### 文件上查不到、要實際確認的
 
-- **這個功能在 Zero Trust Free 方案能不能用**：官方的 independent MFA 說明、Access 的更新紀錄（2026-04-15 的項目）、方案比較頁都沒有寫它屬於哪個方案（2026-11-15 查閱）。Cloudflare 社群論壇上有使用者回報在 Zero Trust Free 上用驗證器 App 的 independent MFA，錯的驗證碼會被拒絕——那是使用者的回報，不是官方的說法，所以仍然以站主自己後台的實測為準。開通之後如果找不到上面的設定、設定存不起來、或驗證器註冊不上去，請停在這裡——管理端沒有強制的第二因子之前，不要匯入真正的照片。接下來的順序：先核對組織、應用程式、政策三層的設定，以及登入的身分與所在的組織；還是不行，就向 Cloudflare 官方確認這個帳號與方案能不能使用這個功能（Free 方案的支援管道是社群論壇與 Discord，Pay-as-you-go 才有客服單）；官方確認付費方案確實能解決之後，才由站主決定要不要升級（Pay-as-you-go 是每人每月 7 美元）。**升級不是已知的解法**：沒有確認之前，付了費也不保證能用。不靠方案的另一條路是在管理端的程式裡自己加第二因子，那需要另一輪開發與審查（步驟在 [DEPLOY.md 的階段 5](DEPLOY.md#階段-5管理端的-access-與第二因子)）。
+- **這個功能在 Zero Trust Free 方案能不能用**：官方的 independent MFA 說明、Enforce MFA 說明、Access 的更新紀錄（2026-04-15 的項目）、方案比較頁都沒有寫它屬於哪個方案（2026-11-15 查閱；2026-11-25 再看一次，前兩頁仍然沒有寫）。Cloudflare 社群論壇上有使用者回報在 Zero Trust Free 上用驗證器 App 的 independent MFA，錯的驗證碼會被拒絕——那是使用者的回報，不是官方的說法，所以仍然以站主自己後台的實測為準。開通之後如果找不到上面的設定、設定存不起來、或驗證器註冊不上去，請停在這裡——管理端沒有強制的第二因子之前，不要匯入真正的照片。接下來的順序：先核對組織、應用程式、政策三層的設定，以及登入的身分與所在的組織；還是不行，就向 Cloudflare 官方確認這個帳號與方案能不能使用這個功能（Free 方案的支援管道是社群論壇與 Discord，Pay-as-you-go 才有客服單）；官方確認付費方案確實能解決之後，才由站主決定要不要升級（Pay-as-you-go 是每人每月 7 美元）。**升級不是已知的解法**：沒有確認之前，付了費也不保證能用。不靠方案的另一條路是在管理端的程式裡自己加第二因子，那需要另一輪開發與審查（步驟在 [DEPLOY.md 的階段 5](DEPLOY.md#階段-5管理端的-access-與第二因子)）。
 - **一開始看不到完整的設定，不代表不能用**：同一批使用者回報提到，所有方法都關閉時，後台不顯示「Apply global MFA settings by default」與驗證的有效時間，應用程式那一層的 MFA 選項也是隱藏的。先在組織層勾選方法並儲存，再看其他設定有沒有出現（這一點還沒有實測）。
+- **App Launcher 沒開時註冊會失敗**：有使用者回報，登入後按下設定 MFA 被帶到 App Launcher，看到要管理者啟用 App Launcher 的錯誤訊息。官方文件寫的是 App Launcher 預設關閉、驗證器在 App Launcher 註冊，所以這裡把「先開 App Launcher」列為步驟。
+- **把設了 Custom MFA settings 的政策掛在 App Launcher 上會怎樣**：文件沒有寫。這裡用分開的兩條政策避開。
+- **第一個步驟的登入還有效時，重新取得管理端的登入要不要第二因子**：文件說 MFA 的有效時間在登入流程裡檢查、Require every login 不會把完成過的第二因子記下來，所以預期是要。以「必要驗收」第二輪實際看到的為準。
 - **輸入錯的驗證碼會不會留下紀錄**：有使用者回報，錯的驗證碼被拒絕了，但在 Access 的登入紀錄與 API 裡找不到對應的失敗事件。所以驗收不靠登入紀錄來證明「有擋住」。
 - **註冊顯示成功、清單裡卻沒有裝置**：有使用者回報遇過這個情況。註冊之後請看一眼 MFA devices 的清單。
-- **還沒註冊驗證器的人第一次登入會看到什麼**（直接引導註冊，還是被擋下）：文件沒有寫，以實測為準。
+- **還沒註冊驗證器的人打開管理端會看到什麼**：官方文件在「全部遺失時」的說明裡寫，會拿到註冊驗證器的連結。實際的畫面以實測為準。
 - **Worker 沒辦法自己再確認一次**：官方文件列出的 Access 憑證欄位（`aud`、`email`、`exp`、`iat`、`nbf`、`iss`、`type`、`identity_nonce`、`sub`、`country`）裡，沒有「這次登入有沒有完成第二因子」的欄位。所以管理端的程式能確認的是「經過了 Access、是這個應用程式、信箱是站主」，第二因子有沒有生效只能靠上面的設定與實測。部署後可以看一次實際的憑證內容；如果有穩定的欄位可以用，再評估要不要加進程式。
 
 ## 部署之後的檢查
@@ -424,7 +487,8 @@ TEAM=<團隊名稱>.cloudflareaccess.com
 
 都在管理頁：
 
-- **看回覆**：收件匣。可以單則刪除、全部匯出成 JSON。
+- **看回覆**：收件匣。可以單則刪除、全部匯出成 JSON。回覆一律標示「來自持有訪客密碼的人，身分未經驗證」：知道合言葉的人都能送出，網站無法確認是誰寫的。
+- **「目前有效的訪客登入」那個數字**（「密碼與登入」）：算的是還沒過期、也沒有被登出或撤銷的登入狀態有幾個（一次登入預設 7 天後過期）。同一個人用兩個裝置登入算兩個；登入之後沒有再回來，到期之前也還算在裡面。它**不是**訪客人數，不是目前在線的人數，也不能代表某一個人（例如彩花本人）來過。
 - **換合言葉**：「密碼與登入」→ 產生一組新的密碼（8 組十六進位字，只顯示一次，請當下複製）。舊密碼立刻失效，已登入的人也會被登出。不小心重新整理那一頁、或連按兩下，都不會再換一次（換密碼的表單只會生效一次）。合言葉只能用產生的，不能自己取。
 - **不換密碼、只讓所有人重新登入**：「撤銷所有訪客的登入」。
 - **有人打錯太多次被擋住**：「清除登入的限速紀錄」。
@@ -524,6 +588,14 @@ backend/
 
 2026-11-14、15 查閱（方案、付款條件與 independent MFA 在 2026-11-15 重新查過一次）。Cloudflare 的方案與後台常常調整，部署前請再看一次官方頁面。
 
+2026-11-25 把 Access 與 independent MFA 的部分重新核對了一次。這一次讀的是官方文件的原始檔（GitHub 上的 `cloudflare/cloudflare-docs`，production 分支 2026-11-24 的版本 `8d8d407`），對應的頁面是下面清單裡的 Enforce MFA、Independent MFA、Validate JWTs、用 Access 保護 Worker，以及這一次新增的兩頁：
+
+- App Launcher（預設關閉、怎麼打開；驗證器在這裡註冊）：<https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/app-launcher/>
+- Access 的工作階段（團隊網域與應用程式各一份登入狀態、預設都是 24 小時；MFA 的有效時間和它們各自獨立；登出的網址）：<https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/>
+- App Launcher 沒開時註冊驗證器失敗的使用者回報（**不是官方資料**；只看到搜尋結果裡的摘要）：<https://community.cloudflare.com/t/independent-mfa-setup-broken-app-launcher-shows-noauth-error/949970>
+
+這一次核對到、和先前寫法不同的地方：應用程式或符合的政策任何一層選了 Disable MFA 就會略過第二因子，政策的自訂設定不會把應用程式層停用的重新打開（Enforce MFA）；MFA 的有效時間只在登入流程裡檢查（Enforce MFA）；App Launcher 不受全域 MFA 要求的限制、註冊第一個驗證器不需要第二因子、驗證器 App 可以在註冊時用多個裝置掃同一個 QR code（Independent MFA）；AUD 在 Applications → Edit → Additional settings（Validate JWTs）；在 Worker 的 Access 分頁啟用時，內建的政策選項只有 Cloudflare account 與 Email domain，有 Static Assets 的 Worker 拿不到 `ctx.access`（用 Access 保護 Worker）。
+
 - Workers 的方案與上限（每日請求數、CPU 時間、超過時的錯誤、CPU 時間在哪裡看）：<https://developers.cloudflare.com/workers/platform/pricing/>、<https://developers.cloudflare.com/workers/platform/limits/>
 - D1 的費用與上限（單一資料庫 500 MB、帳號合計 5 GB、每日讀寫量、Time Travel）：<https://developers.cloudflare.com/d1/platform/pricing/>、<https://developers.cloudflare.com/d1/platform/limits/>
 - R2 的開通（要先加上 R2 訂閱）、費用與公開存取：<https://developers.cloudflare.com/r2/get-started/>、<https://developers.cloudflare.com/r2/pricing/>、<https://developers.cloudflare.com/r2/buckets/public-buckets/>
@@ -532,7 +604,7 @@ backend/
 - Zero Trust Free 結帳頁面上「超過免費額度的用量每月收費」同意條款的使用者回報（**不是官方資料**；只看到搜尋結果裡的摘要，原文沒能打開）：<https://community.cloudflare.com/t/zero-trust-free-checkout-overage-consent-and-a-strict-0-spending-cap/976954>
 - Access 的 independent MFA（組織層的設定、可用的方法與「驗證器 App 一人一個」、註冊、遺失時由管理者刪除）：<https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/independent-mfa/>；推出時的更新紀錄（2026-04-15，沒有寫方案）：<https://developers.cloudflare.com/changelog/product/access/2/>
 - independent MFA 在 Zero Trust Free 上的使用者回報（**不是官方資料**；只看到搜尋結果裡的摘要，沒有讀到完整的貼文與回覆）：<https://community.cloudflare.com/t/are-failed-independent-totp-mfa-challenges-exposed-in-access-logs/979868>、<https://community.cloudflare.com/t/independent-mfa-on-zero-trust-free-app-only-enforcement-and-read-only-verification/972557>、<https://community.cloudflare.com/t/independent-totp-enrollment-reports-success-but-no-mfa-devices-are-listed/974811>
-- 在應用程式與政策上要求 MFA、三層的覆蓋關係、登入方式回報 MFA 的規則支援哪些登入方式：<https://developers.cloudflare.com/cloudflare-one/access-controls/policies/mfa-requirements/>
+- 在應用程式與政策上要求 MFA、三層各自管什麼（含 Disable MFA 的規則與 Require every login）、登入方式回報 MFA 的規則支援哪些登入方式：<https://developers.cloudflare.com/cloudflare-one/access-controls/policies/mfa-requirements/>
 - Access 憑證（JWT）裡有哪些欄位：<https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/application-token/>
 - 用 Access 保護 Worker（`ctx.access`、本機模擬）：<https://developers.cloudflare.com/workers/configuration/cloudflare-access/>、<https://developers.cloudflare.com/changelog/post/2026-08-14-workers-access/>
 - `workers.dev` 的一鍵啟用 Access 與 `TEAM_DOMAIN`、`POLICY_AUD`；`workers.dev` 網址的定位：<https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/>、<https://developers.cloudflare.com/workers/configuration/routing/workers-dev/>

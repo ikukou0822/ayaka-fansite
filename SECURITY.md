@@ -5,7 +5,7 @@
 2026-11-14 起另外有一個「合言葉のページ」（私密區）：需要密碼才能打開、可以留下回覆。它是**分開部署的另一個服務**（Cloudflare Workers，程式在 `backend/`），有自己的登入、資料庫與安全說明，見本文最後的「[私密區](#私密區合言葉のページ)」與 [backend/README.md](backend/README.md)。下面各節說的「這個網站」都是指公開網站。
 
 - 公開網站本身沒有後端、沒有資料庫、沒有表單、沒有登入功能。
-- 不收集任何訪客資料，沒有 cookie、沒有分析或追蹤工具。
+- 本站的程式不收集訪客資料，也不設定 cookie。本站未另外加入分析或追蹤工具；託管服務商可能依其政策處理必要的連線與安全紀錄。這個網站放在 GitHub Pages 上：依 GitHub 的說明，造訪 GitHub Pages 的網站時，訪客的 IP 位址會被記錄並保存，用於安全目的（[What is GitHub Pages? 的「Data collection」](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)，2026-11-25 查閱）。那些紀錄由 GitHub 保管，本站沒有取得，也沒有使用。
 - 不載入任何第三方資源（沒有 CDN、沒有 Google Fonts、沒有外部指令碼）；字型使用系統字型。
 - 瀏覽器端只會在 `localStorage` 記一個值：語言設定（`ayaka-fansite:lang` = `ja` 或 `zh`）。讀寫都包在 `try/catch` 裡，被封鎖時網站照常運作。
 - 「分享這個網站」按鈕不送出任何資料到第三方：只呼叫瀏覽器內建的 Web Share API（系統分享選單）或剪貼簿 API，沒有第三方分享按鈕或追蹤程式碼；分享的內容只有網站標題、一句說明和 `<link rel="canonical">` 的網址，之後要分享到哪裡完全由使用者在自己的裝置上決定。
