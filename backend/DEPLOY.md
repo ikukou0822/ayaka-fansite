@@ -2,7 +2,7 @@
 
 這份清單給站主本人照著做。它把 [README.md](README.md) 的說明整理成四件事：開始之前要準備什麼、哪些地方要填付款資料、依序做哪些事、在哪裡停下來。每一步的結果記在 [ACCEPTANCE.md](ACCEPTANCE.md)。
 
-**現在的狀態（2026-12-06）：階段 0 到 5 已完成。兩個服務已部署並設定金鑰；管理端已經掛上 Cloudflare Access 與第二因子，「沒完成第二因子進不了管理端」的驗收兩輪都通過（結果與還沒驗證的項目在 [ACCEPTANCE.md 的 B-1](ACCEPTANCE.md#b-1-管理端access-與第二因子)）。階段 6 之後（其他入口、範例內容、B 區其餘的驗收、真的 iPhone、正式內容）還沒有做，尚未匯入正式內容。** 2026-11-15 交付這一版時還沒有部署，只在本機交付。下面每一步都等站主確認之後才開始，而且都要由站主本人操作：登入帳號、填付款資料、設定金鑰、註冊第二因子。
+**現在的狀態（2026-12-06）：階段 0 到 6 已完成。兩個服務已部署並設定金鑰；管理端已經掛上 Cloudflare Access 與第二因子，「沒完成第二因子進不了管理端」的驗收兩輪都通過（結果與還沒驗證的項目在 [ACCEPTANCE.md 的 B-1](ACCEPTANCE.md#b-1-管理端access-與第二因子)）；其他入口（儲存桶的公開網址、兩個 Worker 的 Preview 網址、訪客端不經過 Access）的必要項目也通過（[B-2](ACCEPTANCE.md#b-2-其他入口)）。階段 7 之後（範例內容、B 區其餘的驗收、真的 iPhone、正式內容）還沒有做，尚未匯入正式內容。** 2026-11-15 交付這一版時還沒有部署，只在本機交付。下面每一步都等站主確認之後才開始，而且都要由站主本人操作：登入帳號、填付款資料、設定金鑰、註冊第二因子。
 
 **這個 repo 是公開的。** 密碼、金鑰、驗證碼、信箱都不要貼進對話、不要寫進任何檔案。要請人幫忙看結果時，貼指令的輸出或錯誤訊息就好（貼之前看一眼裡面有沒有上述的東西）。
 
@@ -320,9 +320,17 @@ npx wrangler secret list -c admin/wrangler.jsonc
 
 ### 階段 6：其他入口
 
-- [ ] 兩個 Worker 的 Preview URLs（新版後台也叫 Version URLs）是 Disabled：後台 → Workers & Pages → 該 Worker → Settings → Domains & Routes。
-- [ ] 無痕視窗打開訪客端的網址：直接看到合言葉的登入頁，沒有先被帶到 Access。
-- [ ] 再跑一次階段 2 最後兩行（R2 的公開網址與自訂網域）。
+2026-12-06 站主照下面的順序做完，五個必要項目都通過。這個階段全部是**查看**，不需要改任何設定；看到和下面寫的不一樣，先停下來，不要自己按開關。
+
+- [ ] 再跑一次階段 2 最後兩行（R2 的公開網址與自訂網域）。第一行應該顯示 `r2.dev` 的公開網址是 disabled，第二行應該顯示沒有任何自訂網域。
+- [ ] 兩個 Worker 的 Preview 網址是關的。後台 → Workers & Pages → 點該 Worker → 上方的 **Domains** 分頁 → **Worker URL** 那一格：
+  - **Preview** 那一列（網址是 `*-<Worker 的名稱>.<子網域>.workers.dev`）的開關是關的。
+  - **Production** 那一列是 `workers.dev` 的正式網址，開關是開的，這是正常的，不要關。它底下的說明：訪客端寫 Anyone with this URL can visit.（旁邊的 **Enable Access 不要按**，訪客端不掛 Access）；管理端寫 An Access policy applies to this URL.。
+  - 下面的 **Custom Domains and Routes** 是 No custom domains。
+  - 兩個 Worker（`ayaka-room`、`ayaka-room-admin`）各看一次、各截一張圖。
+- [ ] 新的無痕視窗打開訪客端的網址：直接看到合言葉的登入頁，網址列仍是訪客端的網址，沒有先被帶到 Access。不用輸入任何東西。
+
+後台的位置是 2026-12-06 在站主帳號上看到的。官方文件有兩頁寫到這個開關，位置不一樣：Previews 的 Custom domains 一頁寫的就是上面的 Domains 分頁；Version URLs 一頁（舊名 Preview URLs）寫的是 **Settings → Domains & Routes → Version URLs**，後台如果是那個樣子，就看那裡是不是 Disabled。兩頁對應的設定檔欄位是同一個 `preview_urls`，這個專案兩個 Worker 都寫 `false`。
 
 結果記在 B-2。
 
@@ -345,6 +353,14 @@ VISITOR=https://ayaka-room.<子網域>.workers.dev
 ADMIN=https://ayaka-room-admin.<子網域>.workers.dev
 TEAM=<團隊名稱>.cloudflareaccess.com
 ```
+
+先確認 Node 送的請求到得了訪客端（2026-12-06 加上這一步；還沒有在正式環境試過）。官方文件寫 `workers.dev` 會在請求到達 Worker 之前擋掉某些程式庫預設的 User-Agent，而檢查腳本用的是 Node 內建的 `fetch`，沒有另外設定 User-Agent：
+
+```bash
+node -e 'fetch(process.argv[1], { redirect: "manual" }).then((r) => console.log("HTTP " + r.status))' "$VISITOR/"
+```
+
+應該印出 `HTTP 200`。如果是 403（內容是 error code: 1010），表示請求沒有到達 Worker，檢查腳本的結果不可信：🛑 先不要往下做。
 
 1. 不需要密碼的檢查：
 

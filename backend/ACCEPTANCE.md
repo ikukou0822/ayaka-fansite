@@ -52,14 +52,14 @@ A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之
 
 ## B. 正式平台（Cloudflare）
 
-狀態：**進行中**。B-1 在 2026-12-06 執行；B-2～B-4 還沒有結果寫在這裡。以下是要做的項目與要記下來的結果。「必要」欄打 ● 的，沒有通過就不可以匯入真正的照片。
+狀態：**進行中**。B-1、B-2 在 2026-12-06 執行；B-3、B-4 還沒有結果寫在這裡。以下是要做的項目與要記下來的結果。「必要」欄打 ● 的，沒有通過就不可以匯入真正的照片。
 
-- 執行日期：B-1 是 2026-12-06（台北時間；設定 00:26–01:37，驗收第一輪 01:49–01:54，第二輪 21:03–21:17）　執行的人：站主本人操作後台、終端機與手機；Claude 依站主傳來的截圖與指令輸出核對，沒有登入或操作站主的帳號
+- 執行日期：B-1 是 2026-12-06（台北時間；設定 00:26–01:37，驗收第一輪 01:49–01:54，第二輪 21:03–21:17）；B-2 是同一天 21:25–21:52　執行的人：站主本人操作後台、終端機與手機；Claude 依站主傳來的截圖與指令輸出核對，沒有登入或操作站主的帳號
 - 程式版本（commit）：`2e02a129d6fe2857527c8112c16bebf79504fa62`（2026-12-06 在部署的資料夾執行 `git rev-parse HEAD` 的結果）　部署時工作目錄除了兩個 `wrangler.jsonc` 的 `database_id` 以外沒有其他修改：☑（同一天 `git status --short` 只列出這兩個檔案）
 - 部署的時間：2026-11-16（日本時間）　部署之後有沒有再重新部署程式：☑ 沒有（之後只用 `wrangler secret put` 設過金鑰與 Access 的三個設定值；那會建立新的版本，程式內容相同）　□ 有（→ 這一區用新的 commit 重做）
 - 方案：Workers Free　Zero Trust Free
 - 測試方式：電腦 macOS／Chrome（驗收用無痕視窗）；指令用 wrangler 4.162.0、Node 22.23.5
-- 內容：B-1 的時候管理端沒有任何內容（還沒有範例文字、測試圖，也還沒有產生合言葉）。□ 範例文字　□ 合成的測試圖（不是真的照片）　□ 測試用的合言葉
+- 內容：B-1、B-2 的時候管理端沒有任何內容（還沒有範例文字、測試圖，也還沒有產生合言葉）。□ 範例文字　□ 合成的測試圖（不是真的照片）　□ 測試用的合言葉
 
 ### B-1. 管理端：Access 與第二因子
 
@@ -114,14 +114,23 @@ A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之
 
 ### B-2. 其他入口
 
+做法在 [DEPLOY.md 的階段 6](DEPLOY.md#階段-6其他入口)。這一節站主全部只是查看，沒有改任何設定。
+
 | 必要 | 項目 | 怎麼確認 | 結果 | 備註 |
 | --- | --- | --- | --- | --- |
-| ● | R2 的 r2.dev 公開網址是關閉的 | `npx wrangler r2 bucket dev-url get ayaka-room-photos` | | |
-| ● | R2 沒有自訂網域 | `npx wrangler r2 bucket domain list ayaka-room-photos` | | |
-| ● | 訪客端的 Preview URLs（Version URLs）是關閉的 | 後台 → 該 Worker → Settings → Domains & Routes（**以這裡看到的設定為準**） | | |
-| ● | 管理端的 Preview URLs（Version URLs）是關閉的 | 同上 | | |
-| | 實際打開一個版本的預覽網址、儲存桶的公開網址，沒有抓到「開著」 | `check_deployed.mjs --preview-url … --r2-url …`。這兩項只會是「未通過」或「無法判定」：未通過表示確定開著；無法判定只表示這一次沒抓到，**不能代替上面幾列** | | 回應的狀態碼： |
-| ● | Access 只掛在管理端；訪客端不用先登入 Access | 無痕視窗打開訪客端網址，直接看到合言葉的登入頁 | | |
+| ● | R2 的 r2.dev 公開網址是關閉的 | `npx wrangler r2 bucket dev-url get ayaka-room-photos` | 通過 | 2026-12-06 21:25 的輸出：Public access via the r2.dev URL is disabled. |
+| ● | R2 沒有自訂網域 | `npx wrangler r2 bucket domain list ayaka-room-photos` | 通過 | 同一時間的輸出：There are no custom domains connected to this bucket. |
+| ● | 訪客端的 Preview URLs（Version URLs）是關閉的 | 後台 → 該 Worker → **Domains** 分頁 → **Worker URL** → **Preview** 那一列的開關（官方文件另一頁寫的位置：Settings → Domains & Routes → Version URLs）。**以後台看到的設定為準** | 通過 | 21:47 的截圖：Preview 那一列（`*-<訪客端的名稱>.<子網域>.workers.dev`）的開關是關的。同一頁：Production 是開的，底下寫 Anyone with this URL can visit.；Custom Domains and Routes 是 No custom domains |
+| ● | 管理端的 Preview URLs（Version URLs）是關閉的 | 同上 | 通過 | 21:51 的截圖：Preview 那一列的開關是關的。同一頁：Production 是開的，底下寫 An Access policy applies to this URL.；Custom Domains and Routes 是 No custom domains |
+| | 實際打開一個版本的預覽網址、儲存桶的公開網址，沒有抓到「開著」 | `check_deployed.mjs --preview-url … --r2-url …`。這兩項只會是「未通過」或「無法判定」：未通過表示確定開著；無法判定只表示這一次沒抓到，**不能代替上面幾列** | 未驗證 | 還沒有跑；留到階段 8 和 `check_deployed.mjs` 的其他檢查一起做。回應的狀態碼： |
+| ● | Access 只掛在管理端；訪客端不用先登入 Access | 無痕視窗打開訪客端網址，直接看到合言葉的登入頁 | 通過 | 21:52 的截圖：Chrome 無痕視窗，網址列是訪客端的網址，頁面是合言葉的登入頁（標題、說明、輸入欄、「開く」按鈕），沒有被帶到 Access。這個無痕視窗是不是新開的沒有另外確認；另外兩個依據不受它影響：21:03 不帶 cookie 的 `curl` 取訪客端首頁是 200、沒有轉向（同一時間管理端是 302），以及上面兩列後台的說明 |
+
+**B-2 的小結（2026-12-06）**
+
+- 必要項目五項全部通過。沒有未通過的項目。
+- 依據的種類：兩項是 `wrangler` 的輸出，三項是截圖。五項確認的都是「設定是關的、畫面是對的」；沒有實際對預覽網址或儲存桶的公開網址送請求（非必要的那一列，未驗證）。
+- 順帶確認到的：兩個 Worker 都沒有自訂網域或路由，對外的網址各只有 `workers.dev` 那一個。
+- 沒有涵蓋的：Cloudflare 另一個較新的功能 Previews（`wrangler preview` 或連接 Git 的自動建置替分支建立的獨立部署）。這個專案沒有用過它（設定檔沒有 `previews` 區塊，部署只用過 `wrangler deploy`），但後台有沒有列出任何 Preview 沒有另外看。依官方文件，Preview 在 `workers.dev` 上的網址由同一個開關（設定檔的 `preview_urls`）控制，沒有啟用任何主機時 Preview 沒有網址；這是文件的說明，沒有實測（見 [README「其他入口與繞過的可能」](README.md#其他入口與繞過的可能)）。
 
 ### B-3. `check_deployed.mjs` 的結果
 
@@ -247,7 +256,7 @@ A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之
 ## 匯入正式照片前的總檢查
 
 - □ B-1 的必要項目全部通過（特別是「沒完成第二因子進不了管理端」）。2026-12-06：「沒完成第二因子進不了管理端」兩輪都通過；只剩「備用的辦法」等站主確認，確認之後這一項才打勾
-- □ B-2 的必要項目全部通過
+- ☑ B-2 的必要項目全部通過（2026-12-06，五項）
 - □ B-3 沒有「未通過」；每一個「無法判定」都另外確認過
 - □ B-4 每一種操作都量過，而且低於上限（或已經改用付費方案）
 - □ C-1 走完，沒有擋住使用的問題

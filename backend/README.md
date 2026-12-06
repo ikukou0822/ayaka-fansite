@@ -11,7 +11,7 @@
 
 **這個 repo 是公開的。** 這個資料夾裡只有程式、測試與合成的範例圖；正式的密碼、金鑰、照片、留言與回覆都只存在 Cloudflare 上（見「資料放在哪裡」），站主的信箱也不寫在任何檔案裡。
 
-目前狀態（2026-12-06）：**兩個服務已部署並設定金鑰**（部署在站主自己的 Cloudflare 帳號，用的是 commit `2e02a12`）；**管理端已經掛上 Cloudflare Access 與第二因子，這一部分的驗收（ACCEPTANCE.md 的 B-1）通過；正式環境其餘的驗收尚未完成，尚未匯入正式內容**。站主要做的事、方案與付款條件、部署順序整理在 [DEPLOY.md](DEPLOY.md)。接下來要先用範例文字與合成的測試圖通過「正式環境驗收」（[ACCEPTANCE.md](ACCEPTANCE.md)），**通過之後才匯入真正的合照**。（2026-11-15 交付這一版時：程式與測試完成，還沒有部署。）
+目前狀態（2026-12-06）：**兩個服務已部署並設定金鑰**（部署在站主自己的 Cloudflare 帳號，用的是 commit `2e02a12`）；**管理端已經掛上 Cloudflare Access 與第二因子，這一部分的驗收（ACCEPTANCE.md 的 B-1）通過；其他入口（儲存桶的公開網址、Preview 網址、訪客端不經過 Access）的必要項目也通過（B-2）；正式環境其餘的驗收尚未完成，尚未匯入正式內容**。站主要做的事、方案與付款條件、部署順序整理在 [DEPLOY.md](DEPLOY.md)。接下來要先用範例文字與合成的測試圖通過「正式環境驗收」（[ACCEPTANCE.md](ACCEPTANCE.md)），**通過之後才匯入真正的合照**。（2026-11-15 交付這一版時：程式與測試完成，還沒有部署。）
 
 ## 目錄
 
@@ -131,11 +131,12 @@ repo 裡**沒有**的：以上表格的任何一項實際內容。`.gitignore` �
 
 | 項目 | 實際情況 |
 | --- | --- |
-| Preview URLs（預覽網址；新版後台也叫 Version URLs） | 兩個 Worker 的設定檔都寫了 `preview_urls: false`。預覽網址是同一支程式的另一個入口：訪客端從哪個網址進來都一樣要驗證；管理端如果 Access 是掛在 Worker 上，預覽網址也在保護範圍內，如果是以 `workers.dev` 網址為單位設定的，預覽網址不在範圍內——所以直接關掉，並在部署後確認（後台，或 `check_deployed.mjs --preview-url`） |
+| Preview URLs（預覽網址；官方文件現在叫 Version URLs） | 兩個 Worker 的設定檔都寫了 `preview_urls: false`。預覽網址是同一支程式的另一個入口：訪客端從哪個網址進來都一樣要驗證；管理端如果 Access 是掛在 Worker 上，預覽網址也在保護範圍內，如果是以 `workers.dev` 網址為單位設定的，預覽網址不在範圍內——所以直接關掉，並在部署後確認（後台：該 Worker → Domains 分頁 → Worker URL → Preview 那一列的開關，官方文件另一頁寫的位置是 Settings → Domains & Routes → Version URLs；或 `check_deployed.mjs --preview-url`）。2026-12-06 在後台看過：兩個 Worker 的 Preview 都是關的（ACCEPTANCE.md 的 B-2）；管理端的 Access 是掛在 Worker 上，範圍是 All traffic |
+| Previews（分支預覽；和上一列是不同的功能） | Cloudflare 較新的功能：`wrangler preview`（或連接 Git 的自動建置）替每個分支建立一份獨立的部署，有自己的網址，預設是公開的。**這個專案不用它**：設定檔沒有 `previews` 區塊，部署只用 `wrangler deploy`，也沒有連接 Git。依官方文件：Preview 不沿用正式環境的變數、金鑰與綁定；它在 `workers.dev` 上的網址由上一列同一個設定（`preview_urls`，後台的 Preview 開關）控制，沒有啟用任何主機時 Preview 沒有網址；直接掛在 Worker 上的 Access 也涵蓋 previews。這幾點是文件的說明，沒有實測；後台有沒有列出任何 Preview 也沒有另外看。不要對這兩個 Worker 執行 `wrangler preview` |
 | 來源伺服器 | 沒有。程式直接跑在 Cloudflare 上，沒有「繞過 Cloudflare 直連來源」這條路。D1 與 R2 只能經由 Worker 的綁定、或站主的 Cloudflare 帳號（API）存取 |
-| R2 的公開網址 | 預設關閉；不要開啟 `r2.dev` 公開網址，也不要接自訂網域。部署後用 `wrangler r2 bucket dev-url get` 與 `wrangler r2 bucket domain list` 確認 |
+| R2 的公開網址 | 預設關閉；不要開啟 `r2.dev` 公開網址，也不要接自訂網域。部署後用 `wrangler r2 bucket dev-url get` 與 `wrangler r2 bucket domain list` 確認（2026-12-06 確認過：公開網址是關閉的，沒有自訂網域） |
 | Access 的政策 | 管理端的 Access 應用程式只放一條 Allow 政策（站主的信箱）。Bypass 政策放進來的請求沒有 Access 的憑證、Service Auth 的憑證沒有信箱，Worker 自己都會拒絕；但「Allow 政策卻沒有要求第二因子」Worker 看不出來，只能靠 Access 的設定與實際登入測試 |
-| 其他入口 | 之後如果替 Worker 加自訂網域或路由：訪客端沒有影響；管理端要確認新網址也在 Access 的範圍內（Access 掛在 Worker 上時會自動涵蓋）。不管怎樣，管理端的 Worker 自己還會再驗一次身分 |
+| 其他入口 | 2026-12-06 在後台看過：兩個 Worker 都沒有自訂網域或路由，對外的網址各只有 `workers.dev` 那一個。之後如果替 Worker 加自訂網域或路由：訪客端沒有影響；管理端要確認新網址也在 Access 的範圍內（Access 掛在 Worker 上時會自動涵蓋）。不管怎樣，管理端的 Worker 自己還會再驗一次身分 |
 
 ## 本機預覽與測試
 
@@ -607,6 +608,8 @@ backend/
 
 2026-12-04～06 站主實際設定與驗收的那幾天，每天開始之前都再比對一次同一批頁面的原始檔（production 分支，最後一次是 2026-12-06 的版本 `d249ca9`）：Enforce MFA、Independent MFA、App Launcher、Session management、Validate JWTs、政策的管理與 selector、用 Access 保護 Worker，和 2026-11-24 的版本相比都沒有變動。這幾天另外用到、先前沒有引用的兩處：Session management 的「Log out as a user」（打開登出網址會撤銷這個使用者在所有應用程式的登入，先前發出的憑證在 20–30 秒內失效）；Enforce MFA 的 infrastructure applications 說明（PIV key 與 FIDO2 key 只用在那一類應用程式）。後台當時實際的字樣記在「[管理端的多因素驗證（MFA）](#管理端的多因素驗證mfa)」。
 
+2026-12-06 做「其他入口」（DEPLOY.md 的階段 6）時，再比對了同一版（`d249ca9`）裡和它有關的五頁：Version URLs、Previews 的 Custom domains、用 Access 保護 Worker、`workers.dev`、R2 的 Public buckets，和 2026-11-24 的版本相比都沒有變動。這一次才讀到、先前沒有引用的三件事：（1）官方把原本的 Preview URLs 改叫 Version URLs（舊網址會轉到新的那一頁），另外有一個不同的功能叫 Previews（<https://developers.cloudflare.com/workers/previews/>）。（2）Preview 開關在後台的位置，官方有兩種寫法：Version URLs 一頁寫 Settings → Domains & Routes → Version URLs；Previews 的 Custom domains 一頁（<https://developers.cloudflare.com/workers/previews/custom-domains/>）寫 Domains 分頁 → Worker URL → Preview。站主的後台是後一種；兩頁對應的設定檔欄位都是 `preview_urls`。（3）`workers.dev` 一頁寫：`workers.dev` 上的請求都會經過 Browser Integrity Check，某些程式庫預設的 User-Agent 會在到達 Worker 之前被擋下（錯誤 1010），而且不會出現在 Worker 的紀錄裡。`check_deployed.mjs` 用的是 Node 內建的 `fetch`，沒有另外設定 User-Agent；它的請求會不會被擋還沒有試過，階段 8 一開始要先確認。
+
 - Workers 的方案與上限（每日請求數、CPU 時間、超過時的錯誤、CPU 時間在哪裡看）：<https://developers.cloudflare.com/workers/platform/pricing/>、<https://developers.cloudflare.com/workers/platform/limits/>
 - D1 的費用與上限（單一資料庫 500 MB、帳號合計 5 GB、每日讀寫量、Time Travel）：<https://developers.cloudflare.com/d1/platform/pricing/>、<https://developers.cloudflare.com/d1/platform/limits/>
 - R2 的開通（要先加上 R2 訂閱）、費用與公開存取：<https://developers.cloudflare.com/r2/get-started/>、<https://developers.cloudflare.com/r2/pricing/>、<https://developers.cloudflare.com/r2/buckets/public-buckets/>
@@ -620,7 +623,7 @@ backend/
 - 用 Access 保護 Worker（`ctx.access`、本機模擬）：<https://developers.cloudflare.com/workers/configuration/cloudflare-access/>、<https://developers.cloudflare.com/changelog/post/2026-08-14-workers-access/>
 - `workers.dev` 的一鍵啟用 Access 與 `TEAM_DOMAIN`、`POLICY_AUD`；`workers.dev` 網址的定位：<https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/>、<https://developers.cloudflare.com/workers/configuration/routing/workers-dev/>
 - 驗證 Access 的憑證：<https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/>
-- Preview URLs（Version URLs）的網址格式、預設與關閉方式：<https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/>
+- Preview URLs（現在叫 Version URLs）的網址格式、預設與關閉方式：<https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/>（先前引用的 `…/preview-urls/` 會轉到這一頁）
 - DDoS 防護的適用範圍：<https://developers.cloudflare.com/ddos-protection/about/>；WAF：<https://developers.cloudflare.com/waf/>
 - Workers Caching（需要另外啟用；`private`／`no-store` 的回應不會被快取）：<https://developers.cloudflare.com/workers/cache/configuration/>
 - `wrangler secret put` 會建立新版本並立刻部署：<https://developers.cloudflare.com/workers/configuration/secrets/>；不在互動式終端機時從標準輸入讀值（**非官方**的文件整理；鎖定的 wrangler 4.162.0 的程式碼也是這樣寫的）：<https://mintlify.com/cloudflare/workers-sdk/commands/secret>
