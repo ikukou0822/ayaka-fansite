@@ -5,7 +5,7 @@
 | 區塊 | 在哪裡做 | 證明什麼 | 現在的狀態 |
 | --- | --- | --- | --- |
 | A. 本機自動化 | 開發環境：`wrangler dev`（和正式環境同一個執行引擎）＋ Chromium 的手機尺寸（390×844，觸控） | 程式的邏輯：登入、權限、限速、照片清理、失敗流程 | **已執行**（結果在下面） |
-| B. 正式平台 | 站主的 Cloudflare 帳號上，部署好的兩個 Worker | 平台與設定：Access＋第二因子、R2 與預覽網址沒有對外、快取、CPU 用量 | **尚未執行**（2026-11-16：兩個服務已部署並設定金鑰；Access／MFA 還沒設定，B 區的驗收還沒開始。2026-11-25：B-1 的項目依複核意見改寫，還沒有結果） |
+| B. 正式平台 | 站主的 Cloudflare 帳號上，部署好的兩個 Worker | 平台與設定：Access＋第二因子、R2 與預覽網址沒有對外、快取、CPU 用量 | **進行中**（2026-12-06：B-1 已執行，必要項目除了「備用的辦法」還在等站主確認之外都通過；B-2～B-4 還沒有結果寫在這裡） |
 | C. 真實手機，與傳送之前的泡泡確認 | 真的 iPhone 的 Safari；泡泡 App 裡不送出的草稿與既有的訊息 | 實際的使用流程：打得開、複製貼上可行、畫面與操作沒有問題；訊息的字數與排版 | **尚未執行** |
 
 A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之後，才整理正式內容的定稿（[D 區](#d-正式內容定稿)），匯入真正的照片並產生正式的合言葉**（[DEPLOY.md 的階段 10](DEPLOY.md#階段-10定稿與正式內容)）。B、C 都用範例文字與合成的測試圖來做。
@@ -52,42 +52,43 @@ A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之
 
 ## B. 正式平台（Cloudflare）
 
-狀態：**尚未執行**。以下是要做的項目與要記下來的結果。「必要」欄打 ● 的，沒有通過就不可以匯入真正的照片。
+狀態：**進行中**。B-1 在 2026-12-06 執行；B-2～B-4 還沒有結果寫在這裡。以下是要做的項目與要記下來的結果。「必要」欄打 ● 的，沒有通過就不可以匯入真正的照片。
 
-- 執行日期：＿＿＿＿　執行的人：＿＿＿＿
-- 程式版本（commit）：＿＿＿＿　部署時工作目錄除了兩個 `wrangler.jsonc` 的 `database_id` 以外沒有其他修改：□
-- 部署的時間：＿＿＿＿　部署之後有沒有再重新部署程式：□ 沒有　□ 有（→ 這一區用新的 commit 重做）
-- 方案：Workers ＿＿＿＿　Zero Trust ＿＿＿＿
-- 測試方式：電腦 ＿＿＿＿（系統／瀏覽器）；指令用 wrangler 4.162.0、Node ＿＿＿＿
-- 內容：□ 範例文字　□ 合成的測試圖（不是真的照片）　□ 測試用的合言葉
+- 執行日期：B-1 是 2026-12-06（台北時間；設定 00:26–01:37，驗收第一輪 01:49–01:54，第二輪 21:03–21:17）　執行的人：站主本人操作後台、終端機與手機；Claude 依站主傳來的截圖與指令輸出核對，沒有登入或操作站主的帳號
+- 程式版本（commit）：`2e02a129d6fe2857527c8112c16bebf79504fa62`（2026-12-06 在部署的資料夾執行 `git rev-parse HEAD` 的結果）　部署時工作目錄除了兩個 `wrangler.jsonc` 的 `database_id` 以外沒有其他修改：☑（同一天 `git status --short` 只列出這兩個檔案）
+- 部署的時間：2026-11-16（日本時間）　部署之後有沒有再重新部署程式：☑ 沒有（之後只用 `wrangler secret put` 設過金鑰與 Access 的三個設定值；那會建立新的版本，程式內容相同）　□ 有（→ 這一區用新的 commit 重做）
+- 方案：Workers Free　Zero Trust Free
+- 測試方式：電腦 macOS／Chrome（驗收用無痕視窗）；指令用 wrangler 4.162.0、Node 22.23.5
+- 內容：B-1 的時候管理端沒有任何內容（還沒有範例文字、測試圖，也還沒有產生合言葉）。□ 範例文字　□ 合成的測試圖（不是真的照片）　□ 測試用的合言葉
 
 ### B-1. 管理端：Access 與第二因子
 
 做法與每一項的意思在 [README「管理端的多因素驗證（MFA）」](README.md#管理端的多因素驗證mfa)。這一節分三段記，**不可以互相代替**：未登入時被轉到 Access（302）不代表設定值正確，也不代表第二因子有被強制；管理頁打得開不代表「沒完成第二因子進不去」。
 
-- 驗收用的瀏覽器：＿＿＿＿（無痕／私密瀏覽）　每一輪開始之前沒有任何 Access 的登入狀態：□
-- Access 的掛法：□ 直接掛在 Worker 上（Workers & Pages → 管理端 → Access）　□ 以網址為單位的應用程式
+- 驗收用的瀏覽器：Chrome（macOS）的無痕視窗　每一輪開始之前沒有任何 Access 的登入狀態：☑ 第二輪（前一晚的登出已經撤銷所有登入，視窗是新開的）；第一輪也是無痕視窗，但站主沒有另外確認它是不是新開的
+- Access 的掛法：☑ 直接掛在 Worker 上（Workers & Pages → 管理端 → Access；All traffic）　□ 以網址為單位的應用程式
+- 第一個登入步驟：用 Cloudflare 帳號登入（App Launcher 的 Account 頁顯示 Identity provider 是 Cloudflare）。第二因子：Authenticator application，驗證器在站主自己的手機上
 
 **Access 與設定值**
 
 | 必要 | 項目 | 怎麼確認 | 結果（通過／未通過／無法判定／未驗證） | 備註 |
 | --- | --- | --- | --- | --- |
-| ● | 未登入的請求會轉向 Access，目的地是自己的團隊登入頁 | 不帶 cookie 取管理端的網址：302；`Location` 的主機是自己的團隊網域，路徑以 `/cdn-cgi/access/login/` 開頭。**只記這一件事** | | |
-| ● | 管理端只有一條 Allow 政策、只有站主的信箱；沒有 Bypass 或 Service Auth | Applications → 管理端 → Edit → Policies | | |
-| ● | `POLICY_AUD` 正確 | 完成兩個步驟的登入之後，管理頁打得開（不是 `aud-mismatch`） | | |
-| ● | `ADMIN_EMAILS` 正確，登入的是站主本人 | 管理頁右上角顯示的是站主的信箱（不是 `not-allowed`） | | |
-| | `TEAM_DOMAIN` | 值是 `https://` 加上那個 302 的主機名稱（輸入時核對；存進去之後讀不回來）。身分來源是 `ctx.access` 時程式不讀這個值：寫「未驗證（這種掛法不讀這個值）」 | | 身分來源： |
-| | AUD 不對時 Worker 會拒絕 | 故意把 `POLICY_AUD` 設錯一次，看到 `aud-mismatch` 之後改回來，確認又打得開（README「分開確認的三件事」） | | |
+| ● | 未登入的請求會轉向 Access，目的地是自己的團隊登入頁 | 不帶 cookie 取管理端的網址：302；`Location` 的主機是自己的團隊網域，路徑以 `/cdn-cgi/access/login/` 開頭。**只記這一件事** | 通過 | 2026-12-06 00:36、21:03 用 `curl`：302，主機與 Access settings 頁上寫的 team domain 相同，路徑是 `/cdn-cgi/access/login/<管理端的主機名稱>`。同時訪客端首頁是 200。啟用之前同一個指令是 403 與 `Forbidden (not-configured)` |
+| ● | 管理端只有一條 Allow 政策、只有站主的信箱；沒有 Bypass 或 Service Auth | Applications → 管理端 → Edit → Policies | 通過 | 依據是 00:35 按 Apply Access 之前的對話框截圖：只選了一條自己建的政策（Allow、Include Emails、一個信箱），沒有加內建的 Cloudflare account 或 Email domain；Applications 清單只有這一個應用程式。套用之後 Edit → Policies 那一段沒有另外截圖 |
+| ● | `POLICY_AUD` 正確 | 完成兩個步驟的登入之後，管理頁打得開（不是 `aud-mismatch`） | 通過 | 01:52 管理頁打開（截圖）；21:17 再打開一次（依 `wrangler tail` 的紀錄） |
+| ● | `ADMIN_EMAILS` 正確，登入的是站主本人 | 管理頁右上角顯示的是站主的信箱（不是 `not-allowed`） | 通過 | 01:52 的截圖：右上角是站主填在政策裡的那個信箱 |
+| | `TEAM_DOMAIN` | 值是 `https://` 加上那個 302 的主機名稱（輸入時核對；存進去之後讀不回來）。身分來源是 `ctx.access` 時程式不讀這個值：寫「未驗證（這種掛法不讀這個值）」 | 未驗證（這種掛法不讀這個值） | 身分來源：依掛法推定是 `ctx.access`；沒有用錯的 `POLICY_AUD` 試過 |
+| | AUD 不對時 Worker 會拒絕 | 故意把 `POLICY_AUD` 設錯一次，看到 `aud-mismatch` 之後改回來，確認又打得開（README「分開確認的三件事」） | 未驗證 | 沒有做 |
 
 **第二因子的設定**（儲存之後重新打開畫面，記下實際看到的選項）
 
 | 必要 | 項目 | 怎麼確認 | 結果 | 實際看到的 |
 | --- | --- | --- | --- | --- |
-| ● | 組織層：允許的 MFA 方法已勾選並儲存；Apply global MFA settings by default 是開的；Use identity provider MFA 是關的 | Zero Trust → Access controls → Access settings → Allow multi-factor authentication (MFA) | | 方法：　Authentication duration： |
-| ● | 應用程式層：管理端是 Custom MFA settings（不是 Disable MFA） | Applications → 管理端 → Edit → Authentication → MFA | | 選項：　方法：　Authentication duration： |
-| ● | 政策層：管理端的 Allow 政策不是 Disable MFA | Policies → 該政策 → Edit → Multi-factor authentication (MFA) | | 選項：　方法：　Authentication duration： |
-| ● | App Launcher 已開啟；它的政策只允許站主的信箱，而且沒有和管理端共用同一條 | Access settings → Manage your App Launcher → Manage | | |
-| ● | 驗證器已經註冊，而且清單裡看得到；另外有備用的辦法 | `<團隊>.cloudflareaccess.com` → Account → MFA devices。驗證器 App 一個人同時只能註冊一個：備用是註冊時用第二個裝置掃同一個 QR code、另一種方式（生物辨識或安全金鑰），或確認過「到後台刪除後重新註冊」這條路 | | 備用的辦法： |
+| ● | 組織層：允許的 MFA 方法已勾選並儲存；Apply global MFA settings by default 是開的；Use identity provider MFA 是關的 | Zero Trust → Access controls → Access settings → Allow multi-factor authentication (MFA) | 通過 | 讀回兩次（00:47、01:02）。方法：只有 Authenticator application 是開的（Biometrics、Security key、PIV key、FIDO2 key 都關）　Authentication duration：Requires MFA on every access　Apply global MFA settings by default：已勾　Use identity provider MFA：關 |
+| ● | 應用程式層：管理端是 Custom MFA settings（不是 Disable MFA） | Applications → 管理端 → Edit → Authentication → MFA | 通過 | 讀回（01:01）。選項：Customize MFA settings　方法：Authenticator application　Authentication duration：Requires MFA on every access |
+| ● | 政策層：管理端的 Allow 政策不是 Disable MFA | Policies → 該政策 → Edit → Multi-factor authentication (MFA) | 通過 | 讀回（00:58）。選項：Override global multi-factor authentication settings (MFA) 是開的，選 Customize MFA settings for this policy　方法：Authenticator application　Authentication duration：Prompt for MFA on every log in。這一張截圖是不是存檔之後才截的，站主沒有另外用文字確認 |
+| ● | App Launcher 已開啟；它的政策只允許站主的信箱，而且沒有和管理端共用同一條 | Access settings → Manage your App Launcher → Manage | 通過 | 01:07 設定頁的截圖：只掛了另外建的那一條（Allow、Include Emails、一個信箱、MFA 的開關是關的）。01:10 站主登入得進去 |
+| ● | 驗證器已經註冊，而且清單裡看得到；另外有備用的辦法 | `<團隊>.cloudflareaccess.com` → Account → MFA devices。驗證器 App 一個人同時只能註冊一個：備用是註冊時用第二個裝置掃同一個 QR code、另一種方式（生物辨識或安全金鑰），或確認過「到後台刪除後重新註冊」這條路 | 註冊：通過。備用的辦法：未驗證 | 01:23 畫面寫 MFA setup complete；01:24 MFA Devices 清單有一筆（Authenticator、TOTP）。備用的辦法：還沒有另外準備。現在能走的只有「到後台刪除後重新註冊」（官方文件的做法，沒有演練）；站主還沒有確認要用哪一種 |
 
 應用程式或政策任何一層是 Disable MFA，這一段就是未通過：官方文件寫明那會略過第二因子，政策的自訂設定也不會把應用程式層停用的重新打開。
 
@@ -95,14 +96,21 @@ A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之
 
 | 必要 | 項目 | 對應的步驟 | 結果 | 備註 |
 | --- | --- | --- | --- | --- |
-| ● | 第一輪：輸入錯的驗證碼，進不去 | 第 3 步 | | |
-| ● | 第一輪：不輸入，在同一個分頁直接再開管理端網址、`/photos`、`/export.json`，都進不去 | 第 3 步 | | |
-| ● | 第二輪：先只登入 App Launcher，再打開管理端，仍然要第二因子；不完成就進不去 | 第 7、8 步 | | |
-| ● | 上面幾種情況下，`wrangler tail ayaka-room-admin` 沒有出現任何請求 | 第 4、8 步 | | |
-| ● | 完成第二因子後才進得去；登出後第一個步驟與第二因子都要重做 | 第 5、6 步 | | |
-| | Access 的登入紀錄裡看得到哪些嘗試 | Zero Trust 後台的 Access 登入紀錄。輸入錯的驗證碼不一定會留下紀錄；看不到不算未通過，照實記 | | |
-| | 這個功能在目前的方案可用（Free 或其他） | 後台找得到上面的設定，而且存得起來 | | 方案： |
-| | 實際的 Access 身分資料裡有沒有和第二因子有關的欄位 | 登入後看 Access 提供的身分資料（官方文件的 get-identity；**不要把內容貼出來**，只記有沒有這類欄位） | | |
+| ● | 第一輪：輸入錯的驗證碼，進不去 | 第 3 步 | 通過 | 01:49 無痕視窗的截圖：輸入 000000，畫面寫 Incorrect code. Try again.，仍停在第二因子的畫面 |
+| ● | 第一輪：不輸入，在同一個分頁直接再開管理端網址、`/photos`、`/export.json`，都進不去 | 第 3 步 | 通過 | 01:50 的截圖：三個網址都停在第二因子的畫面。站主是在同一個無痕視窗另開三個分頁做的（登入狀態是同一份） |
+| ● | 第二輪：先只登入 App Launcher，再打開管理端，仍然要第二因子；不完成就進不去 | 第 7、8 步 | 通過 | 21:04 無痕視窗登入 App Launcher（站主回報這一步沒有被要求驗證碼）；21:14 同一個分頁打開管理端，出現第二因子的畫面，000000 被拒絕；另開的三個網址都停在第二因子的畫面（截圖與站主回報） |
+| ● | 上面幾種情況下，`wrangler tail ayaka-room-admin` 沒有出現任何請求 | 第 4、8 步 | 通過 | 用的是 `npx wrangler tail -c admin/wrangler.jsonc`。第一輪：01:47 左右開始，到 01:52:41 之前沒有任何請求。第二輪：21:03 開始，到 21:17:00 之前沒有任何請求。兩輪都有對照：完成第二因子之後，同一個 tail 才印出管理頁的請求 |
+| ● | 完成第二因子後才進得去；登出後第一個步驟與第二因子都要重做 | 第 5、6 步 | 通過 | 01:52 輸入正確的驗證碼之後才出現管理頁；01:54 按登出再打開，出現 Access 的 Sign in 頁，之後又是第二因子的畫面。登入頁那一步有沒有要求重新輸入 Cloudflare 帳號的密碼，沒有記 |
+| | Access 的登入紀錄裡看得到哪些嘗試 | Zero Trust 後台的 Access 登入紀錄。輸入錯的驗證碼不一定會留下紀錄；看不到不算未通過，照實記 | 未驗證 | 沒有去看 |
+| | 這個功能在目前的方案可用（Free 或其他） | 後台找得到上面的設定，而且存得起來 | 通過 | 方案：Zero Trust Free。設定存得起來，驗證器註冊得上去，登入時會要求 |
+| | 實際的 Access 身分資料裡有沒有和第二因子有關的欄位 | 登入後看 Access 提供的身分資料（官方文件的 get-identity；**不要把內容貼出來**，只記有沒有這類欄位） | 未驗證 | 沒有去看 |
+
+**B-1 的小結（2026-12-06）**
+
+- 必要項目：除了「備用的辦法」那半格是未驗證之外，全部通過。沒有未通過的項目。
+- 這一節證明的範圍：全新登入狀態的瀏覽器、以及只做過第一個登入步驟的瀏覽器，沒有完成第二因子都到不了管理端的程式。它沒有涵蓋的：平常用的瀏覽器裡，驗證碼會不會被密碼管理工具自動填入（沒有查證；站主曾經在平常的視窗裡遇到一次系統的解鎖提示，依站主的回憶那一次沒有看到管理頁，沒有重現）；別的信箱會不會被擋（正式環境沒有第二個身分可以試）。
+- 過程中遇到、已經排除的事：Zero Trust 的直達網址沒有帶到 Policies 頁（改走選單）；第一次註冊時驗證碼被判為 Invalid code（在手機上重掃一次之後成功，原因沒有確認）。
+- 觀察到、不屬於任何一格的事（細節在 README「文件上查不到、要實際確認的」）：登入 App Launcher 之後看不到管理端那一格；登出之後，另一個視窗打開登出網址顯示 No Access cookie found。
 
 ### B-2. 其他入口
 
@@ -238,7 +246,7 @@ A 通過不代表 B 或 C 通過。**B 的必要項目全部通過、C 做完之
 
 ## 匯入正式照片前的總檢查
 
-- □ B-1 的必要項目全部通過（特別是「沒完成第二因子進不了管理端」）
+- □ B-1 的必要項目全部通過（特別是「沒完成第二因子進不了管理端」）。2026-12-06：「沒完成第二因子進不了管理端」兩輪都通過；只剩「備用的辦法」等站主確認，確認之後這一項才打勾
 - □ B-2 的必要項目全部通過
 - □ B-3 沒有「未通過」；每一個「無法判定」都另外確認過
 - □ B-4 每一種操作都量過，而且低於上限（或已經改用付費方案）

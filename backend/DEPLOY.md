@@ -2,7 +2,7 @@
 
 這份清單給站主本人照著做。它把 [README.md](README.md) 的說明整理成四件事：開始之前要準備什麼、哪些地方要填付款資料、依序做哪些事、在哪裡停下來。每一步的結果記在 [ACCEPTANCE.md](ACCEPTANCE.md)。
 
-**現在的狀態（2026-11-16）：階段 0 到 4 已完成，兩個服務已部署並設定金鑰；階段 5 之後（管理端的 Access／MFA、正式環境驗收、匯入正式內容）還沒有做。** 2026-11-15 交付這一版時還沒有部署，只在本機交付。下面每一步都等站主確認之後才開始，而且都要由站主本人操作：登入帳號、填付款資料、設定金鑰、註冊第二因子。
+**現在的狀態（2026-12-06）：階段 0 到 5 已完成。兩個服務已部署並設定金鑰；管理端已經掛上 Cloudflare Access 與第二因子，「沒完成第二因子進不了管理端」的驗收兩輪都通過（結果與還沒驗證的項目在 [ACCEPTANCE.md 的 B-1](ACCEPTANCE.md#b-1-管理端access-與第二因子)）。階段 6 之後（其他入口、範例內容、B 區其餘的驗收、真的 iPhone、正式內容）還沒有做，尚未匯入正式內容。** 2026-11-15 交付這一版時還沒有部署，只在本機交付。下面每一步都等站主確認之後才開始，而且都要由站主本人操作：登入帳號、填付款資料、設定金鑰、註冊第二因子。
 
 **這個 repo 是公開的。** 密碼、金鑰、驗證碼、信箱都不要貼進對話、不要寫進任何檔案。要請人幫忙看結果時，貼指令的輸出或錯誤訊息就好（貼之前看一眼裡面有沒有上述的東西）。
 
@@ -61,7 +61,7 @@
 **預期每月費用是 0。** 會變成要付費的情況有三種：
 
 1. 正式環境量到某個操作的 CPU 超過 10 ms（最可能是管理端上傳照片），又不調整程式：Workers Paid，每月最低 5 美元。
-2. Access 的 independent MFA：官方沒有寫它屬於哪個方案，所以現在**沒有依據**說它需要付費，也沒有依據說付了費就能用。找不到設定或註冊失敗時怎麼處理，寫在[階段 5](#階段-5管理端的-access-與第二因子)：先核對設定，必要時向官方確認資格；官方確認付費確實能解決之後，才由站主決定要不要升級（Pay-as-you-go 是每人每月 7 美元，這裡只有站主一個人）。
+2. Access 的 independent MFA：官方沒有寫它屬於哪個方案，所以現在**沒有依據**說它需要付費，也沒有依據說付了費就能用。（2026-12-06 站主在 Free 方案上設定、註冊、驗收都做得到，沒有付費；見下面的實測結果。）找不到設定或註冊失敗時怎麼處理，寫在[階段 5](#階段-5管理端的-access-與第二因子)：先核對設定，必要時向官方確認資格；官方確認付費確實能解決之後，才由站主決定要不要升級（Pay-as-you-go 是每人每月 7 美元，這裡只有站主一個人）。
 3. R2 的用量超過免費額度。以這個規模不太可能。
 
 ### 文件上查不到、要在後台實測的一件事
@@ -70,8 +70,9 @@
 
 - 官方的 independent MFA 說明、Access 的更新紀錄、方案比較頁，都沒有寫這個功能屬於哪個方案（2026-11-25 再看一次 independent MFA 與 Enforce MFA 兩頁，仍然沒有寫）。
 - Cloudflare 社群論壇上有使用者回報：在 Zero Trust Free 上用驗證器 App 的 independent MFA，輸入錯的驗證碼會被拒絕（2026 年 11 月的貼文）。那是使用者的回報，不是官方的說法。
-- 同一批貼文也提到：一開始所有方法都是關閉的，這時候後台不會顯示「Apply global MFA settings by default」與驗證的有效時間，應用程式那一層的 MFA 選項也看不到。所以一開始看不到完整的設定不代表不能用：先在組織層勾選方法並儲存，再看其他設定有沒有出現（這一點還沒有實測）。
+- 同一批貼文也提到：一開始所有方法都是關閉的，這時候後台不會顯示「Apply global MFA settings by default」與驗證的有效時間，應用程式那一層的 MFA 選項也看不到。所以一開始看不到完整的設定不代表不能用：先在組織層勾選方法並儲存，再看其他設定有沒有出現。（2026-12-06：站主先打開 Authenticator application 之後，其他設定都看得到；所有方法都關閉時是不是隱藏，沒有看到。）
 - 所以結論不變：**以站主自己後台的實測為準**（[階段 5](#階段-5管理端的-access-與第二因子)）。設定得起來、而且「沒完成第二因子進不了管理端」的實測通過，才往下走；做不到就停在那裡。停下來之後的處理順序也在階段 5。**升級方案不是已知的解法。**
+- **2026-12-06 的實測結果**：站主的帳號是 Zero Trust Free。三層設定存得起來，驗證器註冊得上去，「沒完成第二因子進不了管理端」的兩輪驗收都通過（[ACCEPTANCE.md 的 B-1](ACCEPTANCE.md#b-1-管理端access-與第二因子)）。這是這一個帳號在那一天的結果，不是官方對方案的說明；官方文件仍然沒有寫這個功能屬於哪個方案，之後如果行為改變，照階段 5「停下來的情況」處理。
 
 ## 四、部署順序
 
@@ -269,38 +270,50 @@ npx wrangler secret list -c admin/wrangler.jsonc
 
 ### 階段 5：管理端的 Access 與第二因子
 
-🛑 這個階段沒有通過之前，不放任何真正的內容。每一層的畫面名稱、哪一層說了算、怎麼註冊，在 README 的「[管理端的多因素驗證（MFA）](README.md#管理端的多因素驗證mfa)」（2026-11-25 依當天的官方文件核對過；後台實際的字樣以帳號裡看到的為準）。
+🛑 這個階段沒有通過之前，不放任何真正的內容。每一層的畫面名稱、哪一層說了算、怎麼註冊，在 README 的「[管理端的多因素驗證（MFA）](README.md#管理端的多因素驗證mfa)」（2026-11-25 依當天的官方文件核對過）。
 
-1. **替管理端啟用 Cloudflare Access。**
-   - 先建一條政策：Zero Trust → Access controls → Policies → **Add a policy**。Action 選 Allow，Include 選 Emails，只填站主登入 Access 要用的信箱。不要加 Bypass 或 Service Auth 政策。
-   - 後台 → Workers & Pages → `ayaka-room-admin` → **Access** 分頁 → **Protect this Worker behind Access** → **All traffic** → **Authentication policy** 選剛建的那一條 → **Apply Access**。對話框裡內建的選項只有 Cloudflare account 與 Email domain；**不要選 Email domain**（那會放行同一個信箱網域的所有人）。舊版後台沒有 Access 分頁的話，在 **Settings → Domains & Routes** 的 `workers.dev` 那一列按 **Enable Cloudflare Access**。
-   - **只對管理端啟用。** 不要對訪客端 `ayaka-room` 啟用，也不要按 Workers & Pages 首頁那張 **Protect all Workers** 的卡片，否則拿到合言葉的人會先被擋在 Access 的登入頁。
-   - 要設給管理端的三個值：
-     - `TEAM_DOMAIN`：`https://<團隊名稱>.cloudflareaccess.com`（全部小寫、有 `https://`、結尾沒有斜線）。
-     - `POLICY_AUD`：Zero Trust → Access controls → Applications → 管理端那一個 → **Edit** → **Additional settings** → **Application Audience (AUD) Tag**。
-     - `ADMIN_EMAILS`：和政策裡同一個信箱。
+2026-12-06 站主照下面的順序做完並驗收。寫著「後台寫…」的字樣是那一天在站主帳號上看到的，和官方文件不完全相同；後台之後可能再改，以實際看到的為準。
+
+**順序的原則：三個設定值放在最後設。** 值還沒設的時候，就算有人通過了 Access 的第一個登入步驟，管理端自己也會回 `Forbidden (not-configured)`，對所有人都是關著的。先把第二因子設好、驗證器註冊好，再設值，中間就不會有「只靠第一個步驟就進得去」的時間。（2026-11-25 那一版把設定值放在第 1 步，這裡改掉了。）
+
+後台找不到頁面的時候：左邊選單「Protect & connect」底下是 **Zero Trust**（展開後有 Access controls），「Build」底下的 **Compute** 裡是 Workers & Pages。選單很長，要往上或往下捲；也可以用左上角的 Quick search。
+
+1. **替管理端啟用 Cloudflare Access，然後看沒有登入時的回應。**
+   - 先建一條政策：Zero Trust → Access controls → Policies → **Add a policy**。表單最上面是規則：Include 那一列的 Selector 選 **Emails**，Value 只填站主登入 Access 要用的那一個信箱。不要選 Emails ending in 或 Everyone，也不要加 Bypass 或 Service Auth 政策。下面的 Policy Name 取一個認得出來的名字，Action 是 Allow，其他欄位不動；這一條的 MFA 開關到第 2 步才設。按 **Save policy**。
+   - 後台 → Workers & Pages → `ayaka-room-admin` → **Access** 分頁 → **Protect this Worker behind Access**。對話框（後台寫 Manage Worker access）裡 Scope 選 **All traffic**，**Authentication policy** 選剛建的那一條，Session duration 不動，按 **Apply Access**。內建的選項只有 Cloudflare account 與 Email domain；**不要選 Email domain**（那會放行同一個信箱網域的所有人）。舊版後台沒有 Access 分頁的話，在 **Settings → Domains & Routes** 的 `workers.dev` 那一列按 **Enable Cloudflare Access**。
+   - **只對管理端啟用。** 不要對訪客端 `ayaka-room` 啟用，也不要按 Workers & Pages 首頁那張 **Protect all Workers** 的卡片，否則拿到合言葉的人會先被擋在 Access 的登入頁。Zero Trust 總覽頁上的「Protect an application with Access」是另一種做法（另外建一個應用程式），這裡不用。
+   - 檢查沒有登入時的回應。這一行在有沒有 Access 的時候都印得出結果，問號後面的參數不會印出來：
+     ```bash
+     curl -sS -D - "<管理端網址>/" | grep -i -E '^(HTTP|location|Forbidden)' | sed -E 's/\?.*$//'
+     ```
+     啟用之前是 403 與 `Forbidden (not-configured)`。啟用之後應該是 302，`location` 的主機是自己的團隊網域（`<團隊名稱>.cloudflareaccess.com`，和 Access settings 頁上寫的 team domain 相同），路徑以 `/cdn-cgi/access/login/` 開頭；訪客端的首頁仍然是 200。**這一步只記為「未登入的請求會轉向 Access」。** 它是 Access 在 Worker 前面做的事，不能證明三個設定值是對的、站主本人登得進去、或第二因子有被強制；那幾件事在第 5～7 步分開確認。
+2. **設定 independent MFA 的三層，然後每一層重新打開畫面讀一次。**
+   - **組織**：Zero Trust → Access controls → Access settings → Allow multi-factor authentication (MFA)。MFA methods 只打開 Authenticator application。Authentication duration 選「每次都要」的那一個（文件寫 Require every login，後台寫 **Requires MFA on every access**），按它下面的 Save。Use identity provider MFA 保持關閉。勾 **Apply global MFA settings by default**，在跳出的對話框按 Turn on enforcement；對話框裡關於 Personal Identity Verification key 的警告只和 infrastructure applications（用 SSH 連線的那一類）有關，這個專案沒有，不用打開。同一頁的 Block traffic to all domains in this account 和這件事無關，不要動。
+   - **應用程式**：Access controls → Applications → 管理端那一個（那一列最右邊的「⋯」→ Edit）→ Authentication → **MFA** 分頁。選 Custom MFA settings（後台寫 **Customize MFA settings**），方法只留 Authenticator application，Authentication duration 選 Requires MFA on every access，按 Save。頁面左下角紅色的 Delete 會刪掉整個應用程式，不要按。
+   - **政策**：Access controls → Policies → 管理端的那一條 → Edit → 打開 **Override global multi-factor authentication settings (MFA)** → 選 **Customize MFA settings for this policy**，方法只留 Authenticator application，Authentication duration 選 **Prompt for MFA on every log in**，按 Save policy。
+   - 應用程式或政策**任何一層**是 Disable MFA 就會略過第二因子；政策的設定不會把應用程式層停用的 MFA 重新打開。三層都存好之後，各重新打開一次，把實際看到的選項記到 B-1。
+3. **打開 App Launcher**（驗證器要在那裡註冊，而它預設是關閉的）。先另外建一條政策：同樣只允許站主的信箱，**MFA 的開關維持關閉，不要和管理端共用同一條**。然後 Access settings → **Manage your App Launcher** → **Manage** → Policies 分頁用 Add existing policy 加上這一條 → Save。文件寫的 Authentication 分頁，後台叫 Login methods，不用改。打開之後接著做第 4 步，不要隔天再做：註冊第一個驗證器不需要第二因子。
+4. **註冊驗證器**：打開 `https://<團隊名稱>.cloudflareaccess.com`，完成第一個登入步驟。畫面如果寫「Oops! You do not have permission to connect to any applications…」，那只是清單裡沒有可以顯示的應用程式，不是登入失敗。右上角 **Account** → MFA Devices → **Add an MFA device** → Authenticator application，用驗證器掃 QR code、輸入 6 位數；看到 MFA setup complete 之後，回 MFA Devices 的清單確認它在上面。QR code 與 setup key 不要截圖、不要貼到任何地方。用手機內建的密碼 App 當驗證器時要注意的事，以及備用的辦法，在 README「[註冊驗證器](README.md#註冊驗證器)」。
+5. **設定三個值。**
+   - `TEAM_DOMAIN`：`https://<團隊名稱>.cloudflareaccess.com`（全部小寫、有 `https://`、結尾沒有斜線）。
+   - `POLICY_AUD`：Zero Trust → Access controls → Applications → 管理端那一個 → **Edit** → **Additional settings** → **Application Audience (AUD) Tag**（一串 64 個英數字）。
+   - `ADMIN_EMAILS`：和政策裡同一個信箱，寫法要完全一樣（程式只會轉成小寫、去掉前後空白）。
    - 一次貼一行，值在它提示的時候才輸入（不會顯示在畫面上）：
      ```bash
      npx wrangler secret put TEAM_DOMAIN -c admin/wrangler.jsonc
      npx wrangler secret put POLICY_AUD -c admin/wrangler.jsonc
      npx wrangler secret put ADMIN_EMAILS -c admin/wrangler.jsonc
      ```
-   - 檢查沒有登入時的回應（只印出狀態與轉去的位置，不印出後面的參數）：
-     ```bash
-     curl -sS -o /dev/null -D - "<管理端網址>/" | grep -i -E '^(HTTP|location)' | sed -E 's/\?.*$//'
-     ```
-     應該是 302，`location` 的主機是自己的團隊網域（`<團隊名稱>.cloudflareaccess.com`），路徑以 `/cdn-cgi/access/login/` 開頭。**這一步只記為「未登入的請求會轉向 Access」。** 它是 Access 在 Worker 前面做的事，不能證明三個設定值是對的、站主本人登得進去、或第二因子有被強制；那幾件事在第 5、6 步分開確認。
-2. **設定 independent MFA 的三層，然後每一層重新打開畫面讀一次**（接在第 1 步後面馬上做，這樣管理端只靠第一個步驟就能登入的時間最短）：組織（勾選允許的方法、Require every login、打開 Apply global MFA settings by default、Use identity provider MFA 保持關閉、儲存）→ 應用程式（Custom MFA settings、Require every login）→ 政策（Custom MFA settings、Require every login）。應用程式或政策**任何一層**是 Disable MFA 就會略過第二因子；政策的設定不會把應用程式層停用的 MFA 重新打開。
-3. **打開 App Launcher**（驗證器要在那裡註冊，而它預設是關閉的）：Zero Trust → Access controls → Access settings → **Manage your App Launcher** → **Manage**。政策另外建一條，同樣只允許站主的信箱；**不要和管理端共用同一條**。打開之後接著做第 4 步，不要隔天再做：註冊第一個驗證器不需要第二因子。
-4. **註冊驗證器**：打開 `https://<團隊名稱>.cloudflareaccess.com`，完成第一個登入步驟 → Account → MFA devices → Add an MFA device，註冊後在清單裡確認。QR code 與 setup key 不要截圖、不要貼到任何地方。備用的辦法：註冊時用第二個裝置掃同一個 QR code，或另外註冊一種方式。
-5. **必要驗收：沒有完成第二因子，進不了管理端。** 用全新的登入狀態，照 README「[必要驗收](README.md#必要驗收沒有完成第二因子進不了管理端)」做兩輪（直接打開管理端；先只登入 App Launcher 再打開管理端），結果記在 ACCEPTANCE.md 的 B-1。
-6. **設定值與本人登入。** 完成兩個步驟後打開管理端：打得開表示 `POLICY_AUD` 對了；右上角顯示站主的信箱表示 `ADMIN_EMAILS` 對了、登入的是本人。看到 `Forbidden (…)` 的話，括號裡的原因與下面那一行說明會指出哪個設定不對（例如 `aud-mismatch` 會列出實際的 AUD，照著改 `POLICY_AUD`）。`TEAM_DOMAIN` 在 Access 直接掛在 Worker 上的時候不會被讀到，怎麼記見 README「[分開確認的三件事](README.md#分開確認的三件事設定值本人登入第二因子)」。
+   - 設完之後 `npx wrangler secret list -c admin/wrangler.jsonc` 應該列出五個名稱（加上階段 4 的兩個）。
+   - 從這一刻起，通過 Access 的請求會進到管理端的程式。設完接著做第 6 步；要暫停的話，停在這一步之前。
+6. **必要驗收：沒有完成第二因子，進不了管理端。** 用全新的登入狀態，照 README「[必要驗收](README.md#必要驗收沒有完成第二因子進不了管理端)」做兩輪（直接打開管理端；先只登入 App Launcher 再打開管理端），結果記在 ACCEPTANCE.md 的 B-1。
+7. **設定值與本人登入。** 完成兩個步驟後打開管理端：打得開表示 `POLICY_AUD` 對了；右上角顯示站主的信箱表示 `ADMIN_EMAILS` 對了、登入的是本人。看到 `Forbidden (…)` 的話，括號裡的原因與下面那一行說明會指出哪個設定不對（例如 `aud-mismatch` 會列出實際的 AUD，照著改 `POLICY_AUD`）。`TEAM_DOMAIN` 在 Access 直接掛在 Worker 上的時候不會被讀到，怎麼記見 README「[分開確認的三件事](README.md#分開確認的三件事設定值本人登入第二因子)」。
 
 - [ ] B-1 的必要項目全部通過。
 
 🛑 **停下來的情況**：後台找不到 independent MFA 的設定、設定存不起來、驗證器註冊不上去，或是沒完成第二因子也看得到管理頁。這時候不放真正的內容，照下面的順序處理：
 
-1. **先核對設定。** 是不是在對的 Zero Trust 組織（團隊）裡；組織層的方法有沒有勾選、而且按了儲存（一開始全部是關閉的，這時候其他設定可能不會顯示，見[第三節](#文件上查不到要在後台實測的一件事)）；App Launcher 有沒有打開；應用程式是不是 Custom MFA settings；應用程式與政策有沒有任何一層是 Disable MFA；登入 Access 用的是不是政策允許的那個信箱。改完重新整理後台，再試一次。
+1. **先核對設定。** 是不是在對的 Zero Trust 組織（團隊）裡；組織層的方法有沒有勾選、而且按了儲存（一開始全部是關閉的，這時候其他設定可能不會顯示，見[第三節](#文件上查不到要在後台實測的一件事)）；App Launcher 有沒有打開；應用程式是不是 Custom MFA settings（後台寫 Customize MFA settings）；應用程式與政策有沒有任何一層是 Disable MFA；登入 Access 用的是不是政策允許的那個信箱。改完重新整理後台，再試一次。
 2. **還是不行，就向 Cloudflare 官方確認資格。** 記下看到的畫面與錯誤訊息（不要記驗證碼），透過官方的管道確認這個帳號與方案能不能使用 independent MFA。方案比較頁列的支援管道（2026-11-15 查閱）：Free 是社群論壇與 Discord，Pay-as-you-go 才有線上對談與客服單。所以在 Free 方案上，能問的地方是官方的社群論壇與 Discord，再加上官方文件；為了客服單而升級也是付費的決定，同樣由站主決定。
 3. **官方確認「付費方案包含這個功能，而且能解決遇到的問題」之後**，才由站主決定要不要升級。升級不是已知的解法：官方沒有寫這個功能屬於哪個方案，沒有確認之前，付了費也不保證能用。
 4. 不靠方案的另一條路，是在管理端的程式裡自己加第二因子。那需要另一輪開發與審查，要不要走也由站主決定。
