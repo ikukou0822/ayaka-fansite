@@ -233,7 +233,6 @@ main a, main button { scroll-margin-top: calc(var(--header-h) + 16px); }
 .brand__name:empty { min-width: 4.2em; }
 .brand__sub:empty { min-width: 8em; }
 .lang-switch__btn:empty { min-width: 5.5em; }
-.site-nav__list a:empty { min-width: 7em; }
 .hero__eyebrow:empty { min-width: 14em; min-height: 1.8em; }
 .hero__name-latin:empty { min-height: 0.95em; }
 .hero__name-kanji:empty { min-height: 1em; }
@@ -344,80 +343,190 @@ main a, main button { scroll-margin-top: calc(var(--header-h) + 16px); }
   .lang-switch__btn { padding: 0 8px; }
 }
 
-.site-nav {
-  /* 手機：導覽列左右都貼齊視窗邊緣（寬度要加回兩側的負邊界，否則右邊會短少一個 gutter×2） */
-  flex-basis: calc(100% + 2 * var(--gutter));
-  min-width: 0;
-  margin: 0 calc(var(--gutter) * -1) 0;
-  position: relative;
-}
-.site-nav::after {
-  content: "";
-  position: absolute;
-  top: 0; right: 0; bottom: 10px;
-  width: 48px;
-  background: linear-gradient(90deg, transparent, var(--bg));
-  pointer-events: none;
-}
-.site-nav__list {
-  display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
-  /* 上方留 6px，焦點框才不會被捲動容器裁掉；左邊扣掉連結自己的內距，第一項的字對齊版面左緣；
-     右邊留出淡出遮罩的寬度，捲到底時最後一項不會停在遮罩底下 */
-  padding: 6px 48px 10px calc(var(--gutter) - 13px);
-  margin-top: -6px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  scroll-padding-inline: var(--gutter) 56px;   /* 右側留出淡出遮罩的寬度，鍵盤焦點捲進來時連結完整露出 */
-}
-.site-nav__list::-webkit-scrollbar { display: none; }
-.site-nav__list a {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: top;   /* 文字填入前（空的連結）和填入後這一列都是 40px 高；沒有這行，空的時候會多出基線以下的 8px */
-  min-height: 40px;
-  white-space: nowrap;
-  padding: 0 12px;
-  border: 1px solid transparent;   /* 透明邊框：Windows 高對比模式下仍看得出範圍 */
-  border-radius: 999px;
-  color: var(--text-muted);
-  text-decoration: none;
-  font-size: var(--step--1);
-  line-height: 1.4;
-}
-.site-nav__list a:hover { background: var(--accent-soft); color: var(--accent-strong); }
-.site-nav__list a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-strong); }
-
 @media (min-width: 900px) {
   .site-header__inner { flex-wrap: nowrap; }
-  .site-nav { flex-basis: auto; margin: 0 0 0 auto; }
-  .site-nav::after { display: none; }
-  /* 桌機導覽放不下時（例如放大文字間距）換行，不在看不見的捲動容器裡被裁掉 */
-  .site-nav__list { padding: 0; margin-top: 0; gap: 4px; flex-wrap: wrap; overflow: visible; justify-content: flex-end; }
-  .site-nav__list a { min-height: 36px; }
-  /* hover 用淡灰底，和「目前區塊」的粉色膠囊分得開 */
-  .site-nav__list a:hover { background: var(--surface-2); color: var(--text); }
-  .site-nav__list a[aria-current="true"]:hover { background: var(--accent-soft); color: var(--accent-strong); }
   .brand__sub { white-space: nowrap; }
   .lang-switch { order: 3; margin-left: var(--space-3); }
   .lang-switch__btn { min-height: 32px; padding: 0 10px; white-space: nowrap; }
-  /* 文字填入前的空膠囊：桌機預留 4.5em 就夠（填入後最窄 44px、最寬 136px）；
-     7em 會讓七顆空膠囊換行、頁首先變高再縮回（CLS） */
-  .site-nav__list a:empty { min-width: 4.5em; }
 }
-/* 900～1099px（iPad 橫向等）：單列頁首放不下日文導覽七項，收掉副標、縮小導覽字級與內距、語言鈕靠近一點
-   （900px 時可用寬度約 542px，七項約 509px） */
+/* 900～1099px（iPad 橫向等）：單列頁首收掉副標、語言鈕靠近一點 */
 @media (min-width: 900px) and (max-width: 1099px) {
   .brand__sub { display: none; }
-  .site-nav__list { gap: 0; }
-  .site-nav__list a { padding: 0 6px; font-size: var(--step--2); }
   .lang-switch { margin-left: var(--space-2); }
 }
-/* 1100px 以上：有導覽列的頁面（首頁）不顯示副標「非公式応援サイト」，七項導覽才能維持原本的字級與內距排成一列
+/* 1100px 以上：有導覽列的頁面（首頁、小遊戲頁）不顯示副標「非公式応援サイト」，導覽才能維持原本的字級排成一列
    （同一句話在主視覺第一行、頁尾與「關於本站」都有）。沒有導覽列的信頁照常顯示副標。 */
 @media (min-width: 1100px) {
   .site-header--nav .brand__sub { display: none; }
+}
+
+/* ---------- 導覽與選單（index.html、games.html 共用；2026-12-08） ----------
+   兩頁同一組八個項目、同樣的順序。同一份清單（.site-nav__list）有兩種排法：
+   - 1100px 以上：排成一列的膠囊，放在字標和語言切換之間；「目前所在的區塊／頁面」是粉色膠囊。
+   - 較窄時：收在「メニュー／選單」鈕（.site-menu__toggle）裡。按下去，清單在頁首下方展開成兩欄，
+     每項一行、下面一條細線；目前所在的項目是強調色的字，下面那條線也換成強調色。
+     先排左欄再排右欄（左：關於彩花的四項；右：照片、遊戲、留言、關於本站），鍵盤順序也是這樣。
+   頁首怎麼排（寬度不夠時一步一步收）：
+   - 375～1099px：字標｜語言切換｜選單鈕，一列，整條固定在上方。
+   - 374px 以下：一列放不下，分成兩列——上面是字標與副標，下面是語言切換（左）與選單鈕（右）；
+     捲動後只有下面那一列固定在上方（沿用既有的 .site-header { top } 設定）。
+   這裡的選擇器都以 .site-nav、.site-menu 開頭；要調整頁首裡共用的零件（字標、語言切換）時，
+   一律用 <header> 上的 .site-menu-host 當前綴，不改共用的規則（那些規則私密區也在用，見 DESIGN.md）。 */
+.site-nav { min-width: 0; }
+
+/* 選單鈕：看得見的文字＋一個小箭頭（和「出典」同一種），不是只有圖示。觸控目標 44px 高 */
+.site-menu__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-strong);
+  font-size: var(--step--1);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.site-menu__toggle::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 0.4em; height: 0.4em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-0.12em) rotate(45deg);     /* 收合：朝下 */
+}
+.site-menu__toggle:hover { background: var(--accent-soft); border-color: var(--accent); }
+.site-menu__toggle[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.site-menu__toggle[aria-expanded="true"]::after { transform: translateY(0.12em) rotate(-135deg); }   /* 展開：朝上 */
+.site-menu__label:empty { min-width: 4em; }
+/* 選單鈕與清單都有 id（aria-controls 要用）。共用規則替所有 [id] 留了「不被頁首蓋住」的捲動邊界，
+   但它們本來就在頁首裡：不歸零的話，頁面捲動後按選單鈕，瀏覽器會為了那段邊界把頁面往回捲約 50px */
+.site-menu-host [id] { scroll-margin-top: 0; }
+
+@keyframes site-menu-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@media (max-width: 1099px) {
+  /* 展開的選單：蓋在頁面上方的一塊（白底、下緣一條較深的細線），不推開下面的內容、不鎖捲動 */
+  .site-nav__list {
+    display: none;
+    position: absolute;
+    top: 100%; left: 0; right: 0;
+    margin-top: 1px;                       /* 讓出頁首下緣的那條線 */
+    max-height: calc(100vh - var(--header-h) - 32px);   /* 很矮的視窗（橫向手機、放大 400%）：選單自己可以捲；32px 含下方的 padding 與一點餘裕 */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+    column-gap: var(--space-4);
+    padding: 0 max(var(--gutter), calc((100% - var(--content)) / 2 + var(--gutter))) var(--space-4);
+    background: var(--bg);
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .site-menu__toggle[aria-expanded="true"] + .site-nav__list {
+    display: grid;
+    animation: site-menu-in 0.12s ease-out both;      /* 只有一個很短的淡入；「減少動態效果」時關閉（見檔案最後） */
+  }
+  .site-nav__list a {
+    display: flex;
+    align-items: center;
+    min-height: 50px;
+    padding: 0 2px;
+    border-bottom: 1px solid var(--line);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.9375rem;                  /* 15px：兩欄在 320px 寬也放得下最長的「このサイトについて」 */
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .site-nav__list a:hover { color: var(--accent-strong); }
+  .site-nav__list a:focus-visible { outline-offset: -3px; }   /* 焦點框畫在裡面：選單可以捲動，畫在外面會被裁掉 */
+  .site-nav__list a[aria-current] {
+    border-bottom: 2px solid var(--accent-strong);
+    color: var(--accent-strong);
+    font-weight: 600;
+  }
+}
+@media (max-width: 359px) {
+  .site-nav__list { column-gap: var(--space-3); }
+  .site-nav__list a { font-size: 0.875rem; }   /* 14px */
+}
+
+/* 375～1099px：一列。語言切換與選單鈕靠右，選單鈕在最右邊 */
+@media (min-width: 375px) and (max-width: 899px) {
+  .site-menu-host { top: 0; }   /* 只有一列，整條固定（共用規則在 899px 以下會讓第一列捲走，那是給兩列的版面用的） */
+  /* 導覽或年表的連結跳到某個區塊、某一筆時，上緣不會被整條頁首（64px）蓋住（共用規則留的是 60px） */
+  .site-menu-host ~ main [id] { scroll-margin-top: calc(var(--header-h) + 12px); }
+}
+@media (min-width: 375px) and (max-width: 599px) {
+  .site-menu-host .brand__sub { display: none; }               /* 字標、語言切換、選單鈕排一列時，放不下副標 */
+}
+@media (min-width: 375px) and (max-width: 479px) {
+  .site-menu-host .site-header__inner { column-gap: 10px; }
+  .site-menu-host .lang-switch__btn { padding: 0 8px; }
+  .site-menu-host .lang-switch__btn:empty { min-width: 58px; }   /* 文字填入前的佔位寬度跟著縮小，三樣才排得進同一列（不會先變兩列再跳回一列） */
+  .site-menu__toggle { padding: 0 12px; }
+}
+@media (min-width: 900px) and (max-width: 1099px) {
+  .site-menu-host .lang-switch { margin-left: auto; }
+  .site-nav { order: 4; }
+}
+
+/* 374px 以下：兩列。上面是字標與副標（會捲走），下面是語言切換與選單鈕（固定在上方） */
+@media (max-width: 374px) {
+  .site-menu-host .site-header__inner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-bottom: 6px;
+  }
+  .site-menu-host .brand { grid-column: 1 / -1; justify-self: start; }
+  .site-menu-host .brand__sub { display: inline; }
+  .site-menu-host .lang-switch { margin-left: 0; }
+  .site-nav { justify-self: end; }
+}
+
+/* 1100px 以上：八項排成一列。版面最寬 1080px，所以再寬的螢幕可用的寬度也一樣：
+   七項時每項左右各 12px，八項放不下，縮成 8px、項目之間 2px（字級不變，日文八項約 675px，可用約 714px） */
+@media (min-width: 1100px) {
+  .site-nav { margin-left: auto; }
+  .site-menu__toggle { display: none; }
+  .site-nav__list {
+    display: flex;
+    flex-wrap: wrap;             /* 放不下時（例如放大文字間距）換行，不裁掉、不藏起來 */
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .site-nav__list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 8px;
+    border: 1px solid transparent;   /* 透明邊框：Windows 高對比模式下仍看得出範圍 */
+    border-radius: 999px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: var(--step--1);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  /* hover 用淡灰底，和「目前所在」的粉色膠囊分得開 */
+  .site-nav__list a:hover { background: var(--surface-2); color: var(--text); }
+  .site-nav__list a[aria-current],
+  .site-nav__list a[aria-current]:hover { background: var(--accent-soft); color: var(--accent-strong); }
+}
+@media (forced-colors: active) {
+  /* Windows 高對比：底色與線的顏色會被拿掉，目前所在的項目改用底線標示 */
+  .site-nav__list a[aria-current] { text-decoration: underline; text-underline-offset: 0.2em; }
+}
+@media print {
+  .site-menu__toggle { display: none; }
 }
 
 /* ---------- 首頁主視覺 ----------
@@ -668,6 +777,48 @@ main section:focus { outline: none; }
   #gallery .section__inner { display: block; }
   #gallery .section__head { position: static; margin-bottom: var(--space-5); padding-right: 0; }
   .gallery { gap: var(--space-6) 24px; }
+}
+
+/* ---------- 最新情報／最新消息（主視覺下面的小區塊；2026-12-08） ----------
+   一則一則用細線分開的清單：日期（等寬數字，600px 以上對齊成一欄，和年表的日期欄同寬）、一句話、出處連結。
+   不是卡片，也沒有徽章或「NEW」：新的排在最上面，日期自己會說明。上下留白比其他區塊少一級，因為它只有三則。 */
+.news-section { padding: var(--space-5) 0; }
+.news { border-top: 1px solid var(--line-strong); }
+.news:empty { min-height: 20rem; }   /* 文字填入前先佔一段高度（比實際略矮），下面的個人資料才不會先出現再被推下去 */
+.news__item {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+.news__date {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  line-height: 1.7;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.news__text { max-width: var(--measure); line-height: 1.75; }
+.news__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  font-size: var(--step--1);
+}
+.news__sources a { padding: 6px 0; }   /* 手指好按的高度 */
+@media (max-width: 1099px) {
+  .news-section .section__head { margin-bottom: var(--space-4); }
+}
+@media (min-width: 600px) {
+  .news__item {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    column-gap: var(--space-3);
+  }
+  .news__date { padding-top: 0.25em; }
+}
+@media (min-width: 900px) {
+  .news-section { padding: var(--space-6) 0; }
 }
 
 /* ---------- 個人資料 ---------- */

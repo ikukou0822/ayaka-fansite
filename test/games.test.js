@@ -99,7 +99,7 @@ test('games.html：CSP 和首頁完全相同；沒有行內 script、style、事
   assert.doesNotMatch(games, /\sstyle=/i);
   assert.doesNotMatch(games, /\son[a-z]+\s*=/i);
   const scripts = [...games.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-  assert.deepEqual(scripts.map((m) => (m[1].match(/src="([^"]*)"/) || [])[1]), ['data.js', 'games.js', 'game-memory-core.js', 'game-memory.js']);
+  assert.deepEqual(scripts.map((m) => (m[1].match(/src="([^"]*)"/) || [])[1]), ['data.js', 'nav.js', 'games.js', 'game-memory-core.js', 'game-memory.js']);   // nav.js：頁首的選單鈕（和首頁共用）
   assert.ok(scripts.every((m) => m[2].trim() === ''), '不可以有行內 script');
   const refs = [...games.matchAll(/\s(?:src|href|srcset)="([^"]*)"/g)].map((m) => m[1]);
   const external = refs.filter((u) => /^(https?:)?\/\//.test(u) && !u.startsWith(DATA.site.url));
@@ -141,9 +141,9 @@ test('背面朝上的牌不洩漏答案：程式沒有把照片代號寫進 DOM�
   assert.match(src, /removeChild\(card\.picture\)/, '翻回去之後要把照片從頁面拿掉');
 });
 
-test('首頁：有一個通往 games.html 的入口，但不載入任何遊戲的 JS／CSS', () => {
+test('首頁：導覽與相簿各有一個通往 games.html 的入口，但不載入任何遊戲的 JS／CSS', () => {
   const index = read('index.html');
-  assert.equal((index.match(/href="games\.html"/g) || []).length, 1);
+  assert.equal((index.match(/href="games\.html"/g) || []).length, 2, '導覽的「ゲーム」一個、相簿裡的入口一個');
   assert.match(index, /<p class="games-entry">[\s\S]*?data-ui="gamesEntryText"[\s\S]*?<a class="link-arrow" href="games\.html" data-ui="gamesEntryCta"><\/a>\s*<\/p>/);
   assert.doesNotMatch(index, /games\.css|games\.js|game-memory/);
   assert.doesNotMatch(read('letter.html'), /games\.css|games\.js|game-memory/);

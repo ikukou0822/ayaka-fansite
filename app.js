@@ -1,5 +1,6 @@
 /* =====================================================================
-   app.js — 把 data.js 的內容畫到畫面上、語言切換、生日倒數、相簿（活動照片＋視訊回憶）燈箱、分享按鈕。
+   app.js — 把 data.js 的內容畫到畫面上、語言切換、最新消息、生日倒數、相簿（活動照片＋視訊回憶）燈箱、分享按鈕。
+   （頁首選單鈕的展開與收合在 nav.js，和 games.html 共用。）
    - 只用 textContent / createElement 寫入資料，不用 innerHTML
    - localStorage 的讀寫都包在 try/catch 裡
    - 不依賴任何第三方程式庫
@@ -361,6 +362,44 @@
     window.setInterval(tick, 250);
     doc.addEventListener('visibilitychange', function () {
       if (doc.visibilityState === 'visible') { tick(); }
+    });
+  }
+
+  /* ---------- 最新情報／最新消息（data.js 的 news） ----------
+     由新到舊排，只顯示最新的幾則（site.newsCount，預設 3）。每一則：日期、一句話、出處連結（文字是來源名稱）。
+     沒有資料時整個區塊隱藏。 */
+  var NEWS_DEFAULT_COUNT = 3;
+  function latestNews() {
+    var count = Number(DATA.site.newsCount);
+    if (!(count >= 1)) { count = NEWS_DEFAULT_COUNT; }
+    return (DATA.news || [])
+      .filter(function (item) { return item && /^\d{4}-\d{2}-\d{2}$/.test(String(item.date)); })
+      .map(function (item, index) { return { item: item, index: index }; })
+      .sort(function (a, b) { return a.item.date < b.item.date ? 1 : (a.item.date > b.item.date ? -1 : a.index - b.index); })   // 同一天的照 data.js 裡的順序
+      .slice(0, Math.floor(count))
+      .map(function (entry) { return entry.item; });
+  }
+  function renderNews() {
+    var box = qs('#news'), list = qs('#news-list');
+    if (!box || !list) { return; }
+    clear(list);
+    var items = latestNews();
+    box.hidden = !items.length;
+    items.forEach(function (item) {
+      var li = el('li', 'news__item');
+      var date = el('time', 'news__date', formatDate(item.date));
+      date.setAttribute('datetime', item.date);
+      li.appendChild(date);
+      var body = el('div', 'news__body');
+      body.appendChild(el('p', 'news__text', t(item.text)));
+      var row = el('p', 'news__sources');
+      (item.sources || []).forEach(function (id) {
+        var link = sourceLink(id, formatDate(item.date));   // 每一則的連結文字相同，唸給螢幕閱讀器時補上日期
+        if (link) { row.appendChild(link); }
+      });
+      if (row.firstChild) { body.appendChild(row); }
+      li.appendChild(body);
+      list.appendChild(li);
     });
   }
 
@@ -975,6 +1014,7 @@
   function renderAll() {
     renderStaticText();
     renderHero();
+    renderNews();
     renderProfile();
     renderBirthdayText();
     renderTimeline();
@@ -996,69 +1036,36 @@
     renderAll();
   }
 
-  /* ---------- 導覽列：標示目前所在的區塊 ---------- */
+  /* ---------- 導覽：標示目前所在的區塊 ----------
+     八個項目裡有七個是這一頁的區塊（href="#…"），「ゲーム」是另一頁（games.html），不參與標示。
+     同一份清單在桌機是一列膠囊、較窄時收在選單裡（nav.js），兩種排法都用 aria-current 標示。 */
   function setupNavHighlight() {
     if (!('IntersectionObserver' in window)) { return; }
     var links = qsa('.site-nav__list a[href^="#"]');
+    var targets = {};
     var current = null;
     function setCurrent(id) {
       if (id === current) { return; }
       current = id;
-      if (!id) {
-        // 回到主視覺：清掉高亮（和第一次載入時相同），手機導覽列也捲回最左
-        links.forEach(function (link) { link.removeAttribute('aria-current'); });
-        var navList = qs('.site-nav__list');
-        if (navList && typeof navList.scrollTo === 'function') {
-          try { navList.scrollTo({ left: 0, behavior: 'auto' }); } catch (e) { /* 舊瀏覽器 */ }
-        }
-        return;
-      }
       links.forEach(function (link) {
-        var on = link.getAttribute('href') === '#' + id;
-        if (on) {
-          link.setAttribute('aria-current', 'true');
-          // 把目前區塊的膠囊捲到導覽列中間。直接捲動清單，不用 link.scrollIntoView()：
-          // 那會把「下一個 Tab 的起點」重設回導覽連結，鍵盤使用者按導覽後就進不了目標區塊。
-          var list = link.parentNode && link.parentNode.parentNode;
-          if (list && typeof list.scrollTo === 'function') {
-            try { list.scrollTo({ left: link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2, behavior: 'auto' }); } catch (e) { /* 舊瀏覽器 */ }
-          }
-        } else {
-          link.removeAttribute('aria-current');
-        }
+        if (id && link.getAttribute('href') === '#' + id) { link.setAttribute('aria-current', 'true'); }
+        else { link.removeAttribute('aria-current'); }
       });
     }
     var observer = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (!entry.isIntersecting) { return; }
-        setCurrent(entry.target.id === 'top' ? null : entry.target.id);   // 主視覺（#top）不是導覽目標：進入視窗就清掉高亮
+        // 主視覺（#top）與最新消息（#news）不是導覽目標：進入視窗就清掉標示（和第一次載入時相同）
+        setCurrent(targets[entry.target.id] ? entry.target.id : null);
       });
     }, { rootMargin: '-35% 0px -55% 0px', threshold: 0 });
     links.forEach(function (link) {
       var section = doc.getElementById(link.getAttribute('href').slice(1));
-      if (section) { observer.observe(section); }
+      if (section) { targets[section.id] = true; observer.observe(section); }
     });
-    var hero = doc.getElementById('top');
-    if (hero) { observer.observe(hero); }
-  }
-
-  /* 手機的導覽列可以左右捲動，右側有一段淡出遮罩。鍵盤焦點移到某一項時，瀏覽器只會在它「超出捲動範圍」時才捲；
-     剛好停在遮罩底下的那一項不會動，焦點框就被蓋住一部分。這裡把它捲到遮罩之外。
-     （直接捲動清單，不用 scrollIntoView()：理由和 setupNavHighlight 相同。） */
-  var NAV_FADE = 56;   // 和 styles.css 的 .site-nav__list { scroll-padding-inline } 右側相同
-  function setupNavFocus() {
-    qsa('.site-nav__list a').forEach(function (link) {
-      link.addEventListener('focus', function () {
-        var list = link.parentNode && link.parentNode.parentNode;
-        if (!list || typeof list.scrollTo !== 'function' || list.scrollWidth <= list.clientWidth) { return; }   // 桌機：不能捲動，不用處理
-        var box = list.getBoundingClientRect();
-        var rect = link.getBoundingClientRect();
-        var over = rect.right - (box.right - NAV_FADE);
-        var under = (box.left + 8) - rect.left;
-        if (over > 0 || under > 0) {
-          try { list.scrollTo({ left: list.scrollLeft + (over > 0 ? over : -under), behavior: 'auto' }); } catch (e) { /* 舊瀏覽器 */ }
-        }
-      });
+    ['top', 'news'].forEach(function (id) {
+      var section = doc.getElementById(id);
+      if (section) { observer.observe(section); }
     });
   }
 
@@ -1066,24 +1073,25 @@
     qsa('.lang-switch__btn').forEach(function (btn) {
       btn.addEventListener('click', function () { setLang(btn.getAttribute('data-lang')); });
     });
-    // 手機版頁首只有導覽列固定，品牌列與語言鈕會跟著頁首黏在視窗上方看不見；
-    // 鍵盤往回（Shift+Tab）移到它們時把頁面捲回最上面，焦點才看得見。
-    function revealHeader() {
-      var header = qs('.site-header');
-      if (header && header.getBoundingClientRect().top < 0) {
+    // 374px 以下的頁首分成兩列，捲動後只有下面那一列（語言切換與選單鈕）固定，字標那一列會捲到視窗上方看不見；
+    // 鍵盤往回（Shift+Tab）移到字標時把頁面捲回最上面，焦點才看得見。
+    // 只在「那個元件真的在視窗上方」時才捲：固定在畫面上的語言鈕被按下時，頁面不可以跳回頂端。
+    function revealHeader(node) {
+      if (node && node.getBoundingClientRect().top < 0) {
         // 'instant'：'auto' 會跟著 html 的 scroll-behavior: smooth 變成平滑捲動，接著被瀏覽器自己的捲動蓋掉
         try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
       }
     }
-    // 從導覽第一項或語言鈕按 Shift+Tab：在焦點移動之前先捲回頂端，瀏覽器就不會再用平滑捲動去找看不見的元素
-    var firstNav = qs('.site-nav__list a');
-    qsa('.lang-switch__btn').concat(firstNav ? [firstNav] : []).forEach(function (node) {
-      node.addEventListener('keydown', function (e) { if (e.key === 'Tab' && e.shiftKey) { revealHeader(); } });
-    });
+    // 從第一顆語言鈕按 Shift+Tab（下一個是字標）：在焦點移動之前先捲回頂端，瀏覽器就不會再用平滑捲動去找看不見的元素
+    var brand = qs('.brand');
+    var firstLang = qs('.lang-switch__btn');
+    if (brand && firstLang) {
+      firstLang.addEventListener('keydown', function (e) { if (e.key === 'Tab' && e.shiftKey) { revealHeader(brand); } });
+    }
     qsa('.brand, .lang-switch__btn').forEach(function (node) {
       node.addEventListener('focus', function () {
-        revealHeader();
-        window.setTimeout(revealHeader, 80);   // 瀏覽器自己的「把焦點元素捲進畫面」在 focus 事件之後才做，再補一次
+        revealHeader(node);
+        window.setTimeout(function () { revealHeader(node); }, 80);   // 瀏覽器自己的「把焦點元素捲進畫面」在 focus 事件之後才做，再補一次
       });
     });
   }
@@ -1095,7 +1103,6 @@
     buildGallery();
     setupLightbox();
     setupLangSwitch();
-    setupNavFocus();
     setupShare();
     setupNavHighlight();
     renderAll();

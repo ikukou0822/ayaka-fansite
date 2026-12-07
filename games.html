@@ -77,8 +77,8 @@
     </symbol>
   </svg>
 
-  <!-- 頁首和信頁一樣：只有品牌字標（連回首頁）與語言切換，沒有導覽列，也不固定在上方。 -->
-  <header class="site-header">
+  <!-- 頁首和首頁是同一條：品牌字標（連回首頁最上方）、語言切換、導覽。這一頁的頁首不固定在上方（玩的時候畫面上只該有牌）。 -->
+  <header class="site-header site-header--nav site-menu-host">
     <div class="site-header__inner">
       <a class="brand" href="index.html">
         <svg class="brand__mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" focusable="false">
@@ -93,6 +93,22 @@
         <button type="button" class="lang-switch__btn" data-lang="ja" aria-pressed="false" data-ui="langJa" lang="ja"></button>
         <button type="button" class="lang-switch__btn" data-lang="zh" aria-pressed="false" data-ui="langZh" lang="zh-Hant"></button>
       </div>
+      <!-- 導覽：index.html 與 games.html 用同一組八個項目、同樣的順序（node --test 會比對兩頁）。
+           1100px 以上排成一列；較窄時收在「メニュー」選單鈕裡，展開是兩欄的清單（styles.css「導覽與選單」、nav.js）。
+           連結裡的日文是還沒有 JavaScript 時的預設文字（和 data.js 的 ui.nav* 相同），載入後會換成目前的語言。 -->
+      <nav class="site-nav" aria-label="サイトメニュー" data-ui-aria-label="navLabel">
+        <button type="button" class="site-menu__toggle" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu"><span class="site-menu__label" data-ui="menuButton">メニュー</span></button>
+        <ul class="site-nav__list" id="site-menu" role="list">
+          <li><a href="index.html#profile" data-ui="navProfile">プロフィール</a></li>
+          <li><a href="index.html#birthday" data-ui="navBirthday">バースデー</a></li>
+          <li><a href="index.html#timeline" data-ui="navTimeline">ヒストリー</a></li>
+          <li><a href="index.html#works" data-ui="navWorks">作品・雑誌</a></li>
+          <li><a href="index.html#gallery" data-ui="navGallery">フォト</a></li>
+          <li><a href="games.html" aria-current="page" data-ui="navGames">ゲーム</a></li>
+          <li><a href="index.html#messages" data-ui="navMessages">メッセージ</a></li>
+          <li><a href="index.html#about" data-ui="navAbout">このサイトについて</a></li>
+        </ul>
+      </nav>
     </div>
   </header>
 
@@ -152,9 +168,10 @@
     </div>
   </footer>
 
-  <!-- data.js：文字與設定。games.js：這一頁的頁首、頁尾、語言切換，以及讓每款遊戲登記自己的小介面。
+  <!-- data.js：文字與設定。nav.js：頁首的選單鈕（和首頁共用）。games.js：這一頁的頁首、頁尾、語言切換，以及讓每款遊戲登記自己的小介面。
        每款遊戲兩個檔案：game-代號-core.js（純邏輯，可以在 Node 測試）與 game-代號.js（畫面與計時器）。 -->
   <script src="data.js"></script>
+  <script src="nav.js"></script>
   <script src="games.js"></script>
   <script src="game-memory-core.js"></script>
   <script src="game-memory.js"></script>

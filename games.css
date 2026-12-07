@@ -55,9 +55,9 @@
 }
 
 /* ---------- 頁面 ---------- */
-/* 頁首和信頁一樣不固定在上方：玩的時候畫面上只該有牌 */
-.games-page .site-header { position: static; top: auto; }
-.games-page .lang-switch { margin-left: auto; }   /* 沒有導覽列：語言切換靠右（和信頁相同） */
+/* 頁首和首頁是同一條（字標、語言切換、導覽／選單鈕；樣式在 styles.css 的「導覽與選單」），
+   但這一頁不固定在上方：玩的時候畫面上只該有牌。用 relative 而不是 static：展開的選單要以頁首為基準定位 */
+.games-page .site-header { position: relative; top: auto; }
 .games-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 .games__head {

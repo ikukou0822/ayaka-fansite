@@ -97,10 +97,12 @@ async function checkHeaderFits(page, width, lang) {
     const links = Array.from(document.querySelectorAll('.site-nav__list a'));
     const last = links[links.length - 1];
     const lr = last.getBoundingClientRect(), cr = list.getBoundingClientRect();
-    return { height: Math.round(inner.getBoundingClientRect().height), scrollWidth: list.scrollWidth, clientWidth: list.clientWidth, lastRight: Math.round(lr.right), listRight: Math.round(cr.right), lastText: last.textContent };
+    // 2026-12-08：這個寬度現在顯示的是選單鈕（清單收起），所以另外量選單鈕有沒有完整留在頁首裡
+    const tr = document.getElementById('site-menu-toggle').getBoundingClientRect(), ir = inner.getBoundingClientRect();
+    return { height: Math.round(inner.getBoundingClientRect().height), scrollWidth: list.scrollWidth, clientWidth: list.clientWidth, lastRight: Math.round(lr.right), listRight: Math.round(cr.right), lastText: last.textContent, toggle: [Math.round(tr.left), Math.round(tr.right), Math.round(tr.width)], innerRight: Math.round(ir.right) };
   });
   ok(`header stays one row (<= 64px) @${width} (${lang})`, h.height <= 64, JSON.stringify(h));
-  ok(`last nav item is not clipped @${width} (${lang})`, h.scrollWidth <= h.clientWidth && h.lastRight <= h.listRight + 1, JSON.stringify(h));
+  ok(`last nav item is not clipped @${width} (${lang})`, h.scrollWidth <= h.clientWidth && h.lastRight <= h.listRight + 1 && h.toggle[2] >= 44 && h.toggle[1] <= h.innerRight + 1, JSON.stringify(h));
 }
 
 // 分享按鈕：真正的 <button>、有文字、放在「關於本站」區塊裡，旁邊有 aria-live="polite" 的狀態文字
@@ -511,7 +513,7 @@ async function switchLang(page, lang) {
       await page.route('**/data.js', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: 'window.SITE_DATA = { broken: ,' }));
       await page.goto(baseUrl, { waitUntil: 'load' });
       await page.waitForTimeout(800);
-      const r = await page.evaluate(() => { const vis = (sel) => Array.from(document.querySelectorAll(sel)).some(el => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }); return { nojs: !!document.querySelector('link[href="nojs.css"]'), pills: vis('.site-nav__list a'), tiles: vis('.countdown__tile'), sections: vis('.section'), heroW: Math.round(document.querySelector('.hero__img').getBoundingClientRect().width) }; });
+      const r = await page.evaluate(() => { const vis = (sel) => Array.from(document.querySelectorAll(sel)).some(el => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }); return { nojs: !!document.querySelector('link[href="nojs.css"]'), pills: Array.from(document.querySelectorAll('.site-nav__list a')).some(a => a.getBoundingClientRect().width > 0 && !a.textContent.trim()), tiles: vis('.countdown__tile'), sections: vis('.section'), heroW: Math.round(document.querySelector('.hero__img').getBoundingClientRect().width) }; });
       ok('broken data.js falls back to the no-JS layout (no empty skeleton)', r.nojs && !r.pills && !r.tiles && !r.sections && r.heroW >= 200, JSON.stringify(r));
       const csp = await page.evaluate(() => window.__cspViolations);
       ok('broken data.js fallback causes no CSP violations', csp.length === 0, JSON.stringify(csp));
@@ -609,6 +611,7 @@ async function switchLang(page, lang) {
     }
 
     // ---------- JavaScript disabled: only the notice, the brand mark and the hero photo remain ----------
+    // 2026-12-08：導覽現在在沒有 JavaScript 時也直接顯示（HTML 裡有日文文字）；navPills 改成「有沒有空的導覽項目」。導覽本身的檢查在 qa-nav.js
     for (const width of [375, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: width < 700 ? 812 : 900 }, deviceScaleFactor: scale, javaScriptEnabled: false, locale: 'ja-JP' });
       const page = await context.newPage();
@@ -623,7 +626,7 @@ async function switchLang(page, lang) {
           noticeFont: parseFloat(getComputedStyle(document.querySelector('.noscript')).fontSize),
           mark: vis(document.querySelector('.brand__mark')),
           heroW: Math.round((document.querySelector('.hero__img') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width),
-          navPills: anyVisible('.site-nav__list a'), langBtns: anyVisible('.lang-switch__btn'), tiles: anyVisible('.countdown__tile'),
+          navPills: Array.from(document.querySelectorAll('.site-nav__list a')).some((a) => vis(a) && !a.textContent.trim()), langBtns: anyVisible('.lang-switch__btn'), tiles: anyVisible('.countdown__tile'),
           sections: anyVisible('.section'), cta: anyVisible('.hero__cta'), footer: anyVisible('.site-footer p'),
           docH: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth,
         };
@@ -734,19 +737,22 @@ async function switchLang(page, lang) {
         if (w === 280) {
           // 折疊機外螢幕（D2-01）：語言鈕和品牌同一列，頁首不多出一列、沒有橫向捲動
           const hd = await page.evaluate(() => ({ h: Math.round(document.querySelector('.site-header').getBoundingClientRect().height), langTop: Math.round(document.querySelector('.lang-switch').getBoundingClientRect().top), brandTop: Math.round(document.querySelector('.brand').getBoundingClientRect().top), sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
-          ok(`header keeps brand and language switch on one row @${w}x${h}`, hd.h <= 112 && Math.abs(hd.langTop - hd.brandTop) < 12 && hd.sw <= hd.iw, JSON.stringify(hd));
+          // 2026-12-08：374px 以下頁首是兩列（品牌一列；語言鈕和選單鈕一列），高度仍然不超過 112px
+          const tg = await page.evaluate(() => Math.round(document.getElementById('site-menu-toggle').getBoundingClientRect().top));
+          ok(`header is two rows (brand / language switch + menu button) @${w}x${h}`, hd.h <= 112 && hd.langTop > hd.brandTop + 30 && Math.abs(hd.langTop - tg) < 6 && hd.sw <= hd.iw, JSON.stringify(Object.assign(hd, { toggleTop: tg })));
         }
         await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
         await page.waitForTimeout(400);
-        const st = await page.evaluate(() => { const r = document.querySelector('.site-header').getBoundingClientRect(); const a = document.querySelector('.site-nav__list a').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), pillTop: Math.round(a.top) }; });
-        ok(`only the nav row stays fixed after scrolling @${w}x${h}`, st.top < 0 && st.bottom <= 60 && st.pillTop >= 6, JSON.stringify(st));
+        // 2026-12-08：固定在上方的那一列現在放的是語言鈕和選單鈕（375px 以上整個頁首只有一列，整列固定）；量的是選單鈕
+        const st = await page.evaluate(() => { const r = document.querySelector('.site-header').getBoundingClientRect(); const a = document.getElementById('site-menu-toggle').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), pillTop: Math.round(a.top), pillBottom: Math.round(a.bottom) }; });
+        ok(`only the nav row stays fixed after scrolling @${w}x${h}`, (w >= 375 ? st.top === 0 && st.bottom <= 64 : st.top < 0 && st.bottom <= 60) && st.pillTop >= 6 && st.pillBottom <= st.bottom, JSON.stringify(st));
         await page.screenshot({ path: path.join(outDir, `sticky-${w}x${h}.png`), clip: { x: 0, y: 0, width: w, height: Math.min(h, 200) } });
-        // 往回 Shift+Tab 到語言鈕時頁面捲回最上面，語言鈕完整可見（A2-01）
-        await page.evaluate(() => { window.scrollTo({ top: 2000, behavior: 'instant' }); document.querySelector('.site-nav__list a').focus(); });
+        // 往回 Shift+Tab 到語言鈕時，語言鈕完整可見（A2-01）。2026-12-08：語言鈕現在就在固定的那一列裡，所以頁面不必再捲回最上面
+        await page.evaluate(() => { window.scrollTo({ top: 2000, behavior: 'instant' }); document.getElementById('site-menu-toggle').focus(); });
         await page.keyboard.press('Shift+Tab');
         await page.waitForTimeout(300);
-        const lf = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { lang: document.activeElement.getAttribute('data-lang'), top: Math.round(r.top), scrollY: Math.round(window.scrollY) }; });
-        ok(`Shift+Tab back to the language button brings it into view @${w}x${h}`, lf.lang === 'zh' && lf.top >= 0 && lf.scrollY === 0, JSON.stringify(lf));
+        const lf = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { lang: document.activeElement.getAttribute('data-lang'), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, scrollY: Math.round(window.scrollY) }; });
+        ok(`Shift+Tab back to the language button brings it into view @${w}x${h}`, lf.lang === 'zh' && lf.top >= 0 && lf.bottom <= lf.vh && lf.scrollY >= 1900, JSON.stringify(lf));
         await context.close();
       }
       // 從分享按鈕往回 Shift+Tab 經過兩組相簿：每一步的焦點元素都在固定頁首下方，焦點框四邊完整（A2-02）
@@ -808,16 +814,18 @@ async function switchLang(page, lang) {
         const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900 });
         await page.goto(baseUrl, { waitUntil: 'load' });
         await settle(page);
+        // 2026-12-08：導覽改成八項；窄畫面要先 Tab 到選單鈕、按 Enter 展開，再往下走八項（原本是七顆橫向捲動的膠囊）
         for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');   // skip link → brand → ja → zh
+        if (width < 1100) { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForTimeout(250); }   // 選單鈕 → 展開
         const pos = [];
-        for (let i = 0; i < 7; i++) {
+        for (let i = 0; i < 8; i++) {
           await page.keyboard.press('Tab');
           await page.waitForTimeout(150);
-          pos.push(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { t: document.activeElement.textContent, l: Math.round(r.left), r: Math.round(r.right), vw: window.innerWidth }; }));
+          pos.push(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { t: document.activeElement.textContent, inNav: !!document.activeElement.closest('.site-nav__list'), l: Math.round(r.left), r: Math.round(r.right), top: Math.round(r.top), b: Math.round(r.bottom), vw: window.innerWidth, vh: window.innerHeight }; }));
         }
-        ok(`every nav pill is fully visible when focused @${width}`, pos.every(p => p.l >= 0 && p.r <= p.vw - (width < 900 ? 40 : 0)), JSON.stringify(pos));
-        if (width < 900) await page.screenshot({ path: path.join(outDir, `navfocus-${width}.png`), clip: { x: 0, y: 0, width, height: 120 } });
-        await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab');   // 回到「フォト」
+        ok(`every nav pill is fully visible when focused @${width}`, pos.length === 8 && pos.every(p => p.inNav && p.l >= 0 && p.r <= p.vw && p.top >= 0 && p.b <= p.vh), JSON.stringify(pos));
+        if (width < 900) await page.screenshot({ path: path.join(outDir, `navfocus-${width}.png`), clip: { x: 0, y: 0, width, height: 320 } });
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');   // このサイトについて → メッセージ → ゲーム → 回到「フォト」
         const href = await page.evaluate(() => document.activeElement.getAttribute('href'));
         await page.keyboard.press('Enter');
         await page.waitForTimeout(700);
@@ -839,8 +847,15 @@ async function switchLang(page, lang) {
         await settle(page);
         await page.addStyleTag({ content: '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }' });
         await page.waitForTimeout(300);
-        const sp = await page.evaluate(() => { const l = document.querySelector('.site-nav__list'); const links = Array.from(l.querySelectorAll('a')); const last = links[links.length - 1].getBoundingClientRect(); return { sw: l.scrollWidth, cw: l.clientWidth, lastRight: Math.round(last.right), vw: window.innerWidth, over: document.documentElement.scrollWidth > window.innerWidth }; });
-        ok(`nav is not clipped with enlarged text spacing @${width}`, sp.sw <= sp.cw && sp.lastRight <= sp.vw && !sp.over, JSON.stringify(sp));
+        // 2026-12-08：900～1099 現在是選單鈕，所以量的是「看得到的那一個」（選單鈕或最後一項）；並且確認頁首裡的東西沒有互相蓋住
+        const sp = await page.evaluate(() => {
+          const l = document.querySelector('.site-nav__list'); const links = Array.from(l.querySelectorAll('a')); const toggle = document.getElementById('site-menu-toggle');
+          const shown = toggle.getBoundingClientRect().width > 0 ? toggle : links[links.length - 1]; const last = shown.getBoundingClientRect();
+          const boxes = [document.querySelector('.brand'), document.querySelector('.lang-switch')].concat(toggle.getBoundingClientRect().width > 0 ? [toggle] : links).map((n) => n.getBoundingClientRect());
+          let clash = 0; for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], b = boxes[j]; if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) clash++; }
+          return { sw: l.scrollWidth, cw: l.clientWidth, lastRight: Math.round(last.right), lastWidth: Math.round(last.width), clash, vw: window.innerWidth, over: document.documentElement.scrollWidth > window.innerWidth };
+        });
+        ok(`nav is not clipped with enlarged text spacing @${width}`, sp.sw <= sp.cw && sp.lastWidth > 0 && sp.lastRight <= sp.vw && sp.clash === 0 && !sp.over, JSON.stringify(sp));
         await page.locator('.site-header').screenshot({ path: path.join(outDir, `header-spacing-${width}.png`) });
         await context.close();
       }
@@ -985,7 +1000,7 @@ async function switchLang(page, lang) {
       const entry = await page.evaluate(() => {
         const a = document.querySelector('#messages a.letter-entry');
         const txt = (sel) => (a && a.querySelector(sel) ? a.querySelector(sel).textContent.trim() : '');
-        return a ? { label: !!document.querySelector('.letter-entry__eyebrow, .letter__kicker'), title: txt('.letter-entry__title'), text: txt('.letter-entry__text'), cta: txt('.letter-entry__cta'), href: a.getAttribute('href'), count: document.querySelectorAll('.letter-entry').length, nav: document.querySelectorAll('.site-nav__list a').length, width: a.getBoundingClientRect().width } : null;
+        return a ? { label: !!document.querySelector('.letter-entry__eyebrow, .letter__kicker'), title: txt('.letter-entry__title'), text: txt('.letter-entry__text'), cta: txt('.letter-entry__cta'), href: a.getAttribute('href'), count: document.querySelectorAll('.letter-entry').length, nav: document.querySelectorAll('.site-nav__list a').length, navLetter: document.querySelectorAll('.site-nav__list a[href*="letter"]').length, width: a.getBoundingClientRect().width } : null;
       });
       // 入口小卡原本還有「LETTER」英文小標；它和標題意思重複，已拿掉（網站主人 2026-11-11 交由設計決定）
       ok(`home: letter entry card sits in the messages section with title, text, CTA and href, and no English label @${width}`, !!entry && !entry.label && entry.title && entry.text && entry.cta && entry.href === 'letter.html' && entry.count === 1, JSON.stringify(entry));
@@ -1001,7 +1016,7 @@ async function switchLang(page, lang) {
         !!room && (room.configured
           ? (!room.hidden && room.visible && /^https:\/\/[^/]+\/\?lang=ja$/.test(room.href || '') && !!room.text && room.rel === 'nofollow')
           : (room.hidden && !room.visible && !room.href)), JSON.stringify(room));
-      if (width === 375) ok('home: the letter has no navigation item of its own (seven section links)', entry && entry.nav === 7, String(entry && entry.nav));
+      if (width === 375) ok('home: the letter has no navigation item of its own (eight items, none of them the letter)', entry && entry.nav === 8 && entry.navLetter === 0, String(entry && entry.nav));
       await page.locator('#messages').scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
       await page.locator('#messages').screenshot({ path: path.join(outDir, `letter-entry-${width}.png`) });
@@ -1143,7 +1158,7 @@ async function switchLang(page, lang) {
         ok(`external links: https, new tab, rel="noopener noreferrer", screen-reader hint ${tag}`, c.ext.length >= 20 && c.ext.length === c.blank && c.ext.every((a) => /^https:\/\//.test(a.href) && a.target === '_blank' && /\bnoopener\b/.test(a.rel) && /\bnoreferrer\b/.test(a.rel) && a.hint.length > 3), JSON.stringify(c.ext.filter((a) => !(a.target === '_blank' && /\bnoopener\b/.test(a.rel) && /\bnoreferrer\b/.test(a.rel))).slice(0, 3)) + ` (${c.ext.length} external, ${c.blank} target=_blank)`);
         ok(`no missing strings in the new blocks ${tag}`, c.emptyUi.length === 0 && c.emptyNew === 0, JSON.stringify({ ui: c.emptyUi, empty: c.emptyNew }));
         ok(`heading levels: h2 > h3 > h4 (> h5 for magazine entries) in profile and works ${tag}`, c.headings === 'H2 H3 H2 H3 H4 H4 H3 H4 H5 H5 H4 H5 H4 H3 H4 H4', c.headings);
-        ok(`nav: seven items${width >= 900 ? ' on one row' : ''} ${tag}`, c.navLinks === 7 && (width < 900 || c.navTops === 1), JSON.stringify({ links: c.navLinks, rows: c.navTops }));
+        ok(`nav: eight items${width >= 1100 ? ' on one row' : ''} ${tag}`, c.navLinks === 8 && (width < 1100 || c.navTops === 1), JSON.stringify({ links: c.navLinks, rows: c.navTops }));   // 2026-12-08：七項 → 八項（加了「ゲーム」）；細節在 qa-nav.js
 
         // 展開兩個出處清單之後：沒有橫向捲動，連結與文字都在畫面內
         await page.evaluate(() => document.querySelectorAll('details.sources').forEach((d) => { d.open = true; }));
@@ -1222,6 +1237,12 @@ async function switchLang(page, lang) {
           await context.close();
         }
       }
+    }
+    /* ---------- 導覽與選單、最新消息（2026-12-08）：檢查都在 scripts/qa-nav.js ---------- */
+    try {
+      await require('./qa-nav.js').home({ browser, baseUrl, outDir, ok, report, axeSource });
+    } catch (e) {
+      report.fail.push('nav/news checks crashed: ' + (e.stack || e.message));
     }
     /* ---------- 雜誌介紹（2026-12-08）：#works 裡的「雑誌／雜誌介紹」小節與年表的雜誌條目 ---------- */
     for (const width of [320, 375, 390, 768, 1280, 1440]) {
