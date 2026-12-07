@@ -194,6 +194,16 @@
         <!-- 第一組（活動照片）的日期：整組同一天時只在這裡寫一次，每張底下不再重複 -->
         <p class="gallery__meta" id="gallery-date" hidden></p>
         <ul class="gallery" id="gallery-grid" role="list"></ul>
+        <!-- 小遊戲頁（games.html）的入口：活動照片下面的一行。文字在 data.js 的 ui.gamesEntry*；首頁不載入遊戲的程式與樣式 -->
+        <p class="games-entry">
+          <svg class="games-entry__mark" viewBox="0 0 16 20" width="16" height="20" aria-hidden="true" focusable="false">
+            <rect width="16" height="20" rx="3.5" fill="#f9d3dd"/>
+            <g fill="#e58fa8"><circle cx="8" cy="6.6" r="2.3"/><circle cx="11.2" cy="8.9" r="2.3"/><circle cx="10" cy="12.7" r="2.3"/><circle cx="6" cy="12.7" r="2.3"/><circle cx="4.8" cy="8.9" r="2.3"/></g>
+            <circle cx="8" cy="10" r="1.7" fill="#fff6e3"/>
+          </svg>
+          <span class="games-entry__text" data-ui="gamesEntryText"></span>
+          <a class="link-arrow" href="games.html" data-ui="gamesEntryCta"></a>
+        </p>
         <!-- 第二組：視訊回憶（data.js 的 callPhotos） -->
         <div class="gallery-group" id="gallery-call">
           <header class="gallery-group__head">

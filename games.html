@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a171c" media="(prefers-color-scheme: dark)">
+  <title>ゲーム｜AYAKA（彩花）非公式応援サイト</title>
+  <meta name="description" content="NiziU AYAKA（彩花）の非公式応援サイトのゲームページ。イベントの写真を使った絵合わせで遊べます。">
+  <!-- 分享預覽。網址換了的話，下面的絕對網址也要一起改（index.html、letter.html 也有同樣的設定）。 -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AYAKA（彩花）非公式応援サイト">
+  <meta property="og:title" content="ゲーム｜AYAKA（彩花）非公式応援サイト">
+  <meta property="og:description" content="NiziU AYAKA（彩花）の非公式応援サイトのゲームページ。イベントの写真を使った絵合わせで遊べます。">
+  <meta property="og:url" content="https://ikukou0822.github.io/ayaka-fansite/games.html">
+  <meta property="og:image" content="https://ikukou0822.github.io/ayaka-fansite/photos/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AYAKA（満面の笑顔）">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:locale:alternate" content="zh_TW">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="ゲーム｜AYAKA（彩花）非公式応援サイト">
+  <meta name="twitter:description" content="NiziU AYAKA（彩花）の非公式応援サイトのゲームページ。イベントの写真を使った絵合わせで遊べます。">
+  <link rel="canonical" href="https://ikukou0822.github.io/ayaka-fansite/games.html">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <!-- 遊戲的樣式只在這一頁載入（首頁不載入） -->
+  <link rel="stylesheet" href="games.css">
+  <noscript><link rel="stylesheet" href="nojs.css"></noscript>
+</head>
+<body class="games-page">
+  <a class="skip-link" href="#main" data-ui="skipLink"></a>
+  <noscript>
+    <p class="noscript" lang="ja">このサイトはJavaScriptを使用しています。ブラウザのJavaScriptを有効にしてご覧ください。</p>
+    <p class="noscript" lang="zh-Hant">本網站需要啟用 JavaScript 才能正常顯示。</p>
+  </noscript>
+
+  <!-- 原創的花朵圖樣（非官方）。只定義一次，畫面上用 <use> 取用；顏色由 games.css 的變數決定（深色模式另一組）。
+       game-back：牌背（4:5）。一朵手繪感的花：色塊和描線故意錯開一點，像蓋印章時沒有完全對準。
+       game-bloom：進度列與已配對記號的小花（和頁首字標的花同一種畫法）。 -->
+  <svg class="games-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <symbol id="game-back" viewBox="0 0 80 100">
+      <path class="back-frame" d="M12 6.5C30 5.6 52 6.8 68 6.2c3.5 0 6 2.4 5.8 5.8.8 24-.4 52 .2 76 0 3.6-2.4 6-6 5.8-18 .8-38-.4-56 .2-3.6 0-6-2.4-5.8-6C5.400 62 6.600 38 6 12c0-3.400 2.600-5.600 6-5.500z"/>
+      <g class="back-flower">
+        <g transform="translate(40 50)">
+          <path class="back-leaf" transform="rotate(110)" d="M0-11c-5-6-4-15 0-19 4 4 5 13 0 19z"/>
+          <path class="back-leaf" transform="rotate(182)" d="M0-11c-5-6-4-15 0-19 4 4 5 13 0 19z"/>
+          <g class="back-petals">
+            <path d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3z"/>
+            <path transform="rotate(73) scale(.96)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3z"/>
+            <path transform="rotate(146) scale(1.04)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3z"/>
+            <path transform="rotate(215) scale(.98)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3z"/>
+            <path transform="rotate(288) scale(1.02)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3z"/>
+          </g>
+          <circle class="back-seed" r="4.800"/>
+        </g>
+        <g class="back-ink" transform="translate(41.200 50.900) rotate(4)">
+          <path d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3"/>
+          <path transform="rotate(73) scale(.96)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3"/>
+          <path transform="rotate(146) scale(1.04)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3"/>
+          <path transform="rotate(215) scale(.98)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3"/>
+          <path transform="rotate(288) scale(1.02)" d="M0-3C-8-7-10.500-19-1-24.500 9.500-20.500 9-8 0-3"/>
+          <path d="M-1.600-.800c.900-.900 2.300-.900 3.200 0M-1.200 1.500c.800.700 1.700.700 2.500 0"/>
+        </g>
+      </g>
+    </symbol>
+    <symbol id="game-bloom" viewBox="0 0 24 24">
+      <g class="bloom-petals"><circle cx="12" cy="5.800" r="4.300"/><circle cx="17.900" cy="10.100" r="4.300"/><circle cx="15.650" cy="17" r="4.300"/><circle cx="8.350" cy="17" r="4.300"/><circle cx="6.100" cy="10.100" r="4.300"/></g>
+      <circle class="bloom-seed" cx="12" cy="12" r="3"/>
+    </symbol>
+  </svg>
+
+  <!-- 頁首和信頁一樣：只有品牌字標（連回首頁）與語言切換，沒有導覽列，也不固定在上方。 -->
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="brand" href="index.html">
+        <svg class="brand__mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" focusable="false">
+          <path d="M12 46a20 20 0 0 1 40 0" fill="none" stroke="#f3b9c9" stroke-width="4" stroke-linecap="round"/>
+          <g fill="#f1a8bc"><circle cx="32" cy="22" r="6.5"/><circle cx="41.5" cy="29" r="6.5"/><circle cx="37.9" cy="40.2" r="6.5"/><circle cx="26.1" cy="40.2" r="6.5"/><circle cx="22.5" cy="29" r="6.5"/></g>
+          <circle cx="32" cy="32" r="5" fill="#fff6e3"/>
+        </svg>
+        <span class="brand__name" data-hero="name"></span>
+        <span class="brand__sub" data-ui="brandSub"></span>
+      </a>
+      <div class="lang-switch" role="group" data-ui-aria-label="langLabel">
+        <button type="button" class="lang-switch__btn" data-lang="ja" aria-pressed="false" data-ui="langJa" lang="ja"></button>
+        <button type="button" class="lang-switch__btn" data-lang="zh" aria-pressed="false" data-ui="langZh" lang="zh-Hant"></button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="games" tabindex="-1">
+    <header class="games__head">
+      <h1 class="games__title" data-ui="gamesTitle"></h1>
+      <p class="games__lead" data-ui="gamesLead"></p>
+    </header>
+
+    <!-- 每款遊戲一個 <section class="game" data-game="代號">：左邊（手機在上）是標題、規則與狀態，右邊（手機在下）是遊戲本身。
+         遊戲之間互不相干；之後加新遊戲，就在下面再放一個 section（做法見 README 的「小遊戲」）。 -->
+    <section class="game" id="memory" data-game="memory" aria-labelledby="memory-title">
+      <div class="game__inner">
+        <div class="game__panel">
+          <h2 class="game__title" id="memory-title" data-ui="memoryTitle"></h2>
+          <p class="game__rule" data-ui="memoryRule"></p>
+          <!-- 鍵盤操作的說明：只在有滑鼠／鍵盤的裝置顯示（games.css） -->
+          <p class="game__hint" data-ui="memoryKeysHint"></p>
+
+          <!-- 狀態：每配成一組開一朵花（裝飾，數字才是給人讀的）。這裡不是 live region：播報另外放在下面的 #memory-live -->
+          <div class="memory-status" id="memory-status">
+            <div class="memory-status__blooms" id="memory-blooms" aria-hidden="true"></div>
+            <p class="memory-status__item memory-status__item--pairs"><span class="memory-status__label" data-ui="memoryPairs"></span> <span class="memory-status__num" id="memory-pairs"></span></p>
+            <p class="memory-status__item memory-status__item--turns"><span class="memory-status__label" data-ui="memoryTurns"></span> <span class="memory-status__num" id="memory-turns"></span></p>
+            <!-- 全部完成時才顯示 -->
+            <div class="memory-status__done" id="memory-done" hidden>
+              <p class="memory-status__done-text" data-ui="memoryDone"></p>
+              <p class="memory-status__done-turns" id="memory-done-turns"></p>
+            </div>
+            <button type="button" class="memory-restart" id="memory-restart" data-ui="memoryRestart"></button>
+          </div>
+
+          <!-- 照片沒載入成功時才顯示 -->
+          <p class="memory-error" id="memory-error" hidden>
+            <span data-ui="memoryImageError"></span>
+            <button type="button" class="memory-error__retry" id="memory-retry" data-ui="memoryImageRetry"></button>
+          </p>
+
+          <p class="visually-hidden" id="memory-live" role="status" aria-live="polite" aria-atomic="true"></p>
+        </div>
+
+        <div class="game__stage">
+          <ul class="memory-board" id="memory-board" role="list" data-ui-aria-label="memoryBoardLabel"></ul>
+        </div>
+      </div>
+    </section>
+
+    <p class="games__back"><a class="link-arrow link-arrow--back" href="index.html" data-ui="gamesBack"></a></p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer__inner">
+      <p class="site-footer__brand" data-hero="name"></p>
+      <p class="site-footer__line" id="footer-disclaimer"></p>
+      <p class="site-footer__line" id="footer-photo"></p>
+      <p class="site-footer__meta" id="footer-updated"></p>
+    </div>
+  </footer>
+
+  <!-- data.js：文字與設定。games.js：這一頁的頁首、頁尾、語言切換，以及讓每款遊戲登記自己的小介面。
+       每款遊戲兩個檔案：game-代號-core.js（純邏輯，可以在 Node 測試）與 game-代號.js（畫面與計時器）。 -->
+  <script src="data.js"></script>
+  <script src="games.js"></script>
+  <script src="game-memory-core.js"></script>
+  <script src="game-memory.js"></script>
+</body>
+</html>

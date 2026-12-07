@@ -155,6 +155,41 @@ window.SITE_DATA = {
     shareCopied:     { ja: 'URLをコピーしました', zh: '已複製網址' },
     shareCopyManual: { ja: 'コピーできませんでした。こちらのURLをお使いください：', zh: '無法自動複製，請手動複製這個網址：' },
 
+    // ── 小遊戲（games.html）──
+    // 首頁相簿裡、活動照片下面的一行入口（只有這一行；首頁不載入遊戲的程式與樣式）
+    gamesEntryText:  { ja: 'この写真を使った、絵合わせのゲームがあります。', zh: '這些照片也做成了一款翻牌配對的小遊戲。' },
+    gamesEntryCta:   { ja: 'ゲームで遊ぶ', zh: '玩小遊戲' },
+    // 遊戲頁的標題、說明、瀏覽器分頁標題與搜尋摘要
+    gamesTitle:      { ja: 'ゲーム', zh: '小遊戲' },
+    gamesLead:       { ja: 'イベントの写真をながめながら、気軽に遊べる小さなコーナーです。', zh: '一邊看活動照片，一邊輕鬆玩一下的小角落。' },
+    gamesDocTitle:   { ja: 'ゲーム｜AYAKA（彩花）非公式応援サイト', zh: '小遊戲｜AYAKA（彩花）非官方應援網站' },
+    gamesDescription: { ja: 'NiziU AYAKA（彩花）の非公式応援サイトのゲームページ。イベントの写真を使った絵合わせで遊べます。', zh: 'NiziU 成員 AYAKA（彩花）非官方應援網站的小遊戲頁：用活動照片玩的翻牌配對。' },
+    gamesBack:       { ja: 'トップページへ戻る', zh: '回到首頁' },
+    // 第一款遊戲：写真の絵合わせ／照片配對（用哪幾張照片在下面的 games.memory）。
+    // ★ memoryRule、memoryDone、memoryRestart 三句是網站主人指定的文字，請不要改動（node --test 會檢查）
+    memoryTitle:     { ja: '写真の絵合わせ', zh: '照片配對' },
+    memoryRule:      { ja: 'カードをめくって、同じ写真を2枚ずつ見つけてください。', zh: '翻開牌卡，找出兩張相同的照片。' },
+    memoryDone:      { ja: 'すべてそろいました。', zh: '全部配對完成了。' },
+    memoryRestart:   { ja: 'もう一度遊ぶ', zh: '再玩一次' },
+    memoryPairs:     { ja: 'そろった組', zh: '已配對' },
+    memoryPairsValue: { ja: '{matched}／{total}', zh: '{matched}／{total}' },
+    memoryTurns:     { ja: 'ターン', zh: '回合' },
+    memoryDoneTurns: { ja: 'ターン数：{turns}', zh: '回合數：{turns}' },
+    memoryKeysHint:  { ja: '矢印キーかTabキーでカードを選び、EnterキーかSpaceキーでめくります。', zh: '用方向鍵或 Tab 鍵選牌，按 Enter 或空白鍵翻牌。' },
+    // 以下只唸給螢幕閱讀器聽（牌的名稱與播報）；{n} 是第幾張，{caption} 是照片說明（photos 的 alt_ja／alt_zh）
+    memoryBoardLabel: { ja: 'カード', zh: '牌卡' },
+    memoryCardDown:  { ja: '{n}枚目のカード（裏向き）', zh: '第 {n} 張牌（背面）' },
+    memoryCardUp:    { ja: '{n}枚目のカード：{caption}', zh: '第 {n} 張牌：{caption}' },
+    memoryCardMatched: { ja: '{n}枚目のカード：{caption}（そろいました）', zh: '第 {n} 張牌：{caption}（已配對）' },
+    memorySayFirst:  { ja: '{caption}', zh: '{caption}' },
+    memorySayMatch:  { ja: '{caption}。そろいました（{matched}／{total}組）。', zh: '{caption}。配對成功（{matched}／{total} 組）。' },
+    memorySayMiss:   { ja: '{caption}。ちがう写真でした。', zh: '{caption}。不是同一張照片。' },
+    memorySayDone:   { ja: '{caption}。{done}{turns}', zh: '{caption}。{done}{turns}' },   // {done} 是 memoryDone，{turns} 是 memoryDoneTurns 那一句
+    memorySayNew:    { ja: '新しいゲームを始めました。', zh: '重新洗牌，開始新的一局。' },
+    // 照片沒載入成功時，牌的上方出現的一行說明與文字按鈕（只重新載入失敗的照片，遊戲不會重來）
+    memoryImageError: { ja: '読み込めなかった写真があります。', zh: '有照片沒有載入成功。' },
+    memoryImageRetry: { ja: '再読み込み', zh: '重新載入' },
+
     footerUpdated:   { ja: '最終更新：{date}', zh: '最後更新：{date}' },
     noscript:        { ja: 'このサイトはJavaScriptを使用しています。ブラウザのJavaScriptを有効にしてご覧ください。', zh: '本網站需要啟用 JavaScript 才能正常顯示。' },
     photoCaptionDate: { ja: '{date} 撮影', zh: '攝於 {date}' },
@@ -428,6 +463,26 @@ window.SITE_DATA = {
       { src: 'photos/call-08.jpg', alt_ja: '目を細めて笑う', alt_zh: '笑得眼睛彎彎', width: 1204, height: 1505 },
       { src: 'photos/call-09.jpg', alt_ja: '両手でハート', alt_zh: '雙手比愛心', width: 1204, height: 1505 }
     ]
+  },
+
+  /* ---------- 小遊戲（games.html） ----------
+     memory：写真の絵合わせ／照片配對。
+       photos      用哪 6 張照片（上面 photos 裡的 src；說明沿用那邊的 alt_ja／alt_zh）。
+                   只能用活動照片 photos/ayaka-NN.jpg，而且不可以重複；張數就是配對的組數。
+       mismatchMs  兩張不同時，翻回去之前停留的時間（毫秒；建議 900～1200）。
+     之後加新遊戲時，在這裡多加一個代號，寫法見 README 的「小遊戲」。 */
+  games: {
+    memory: {
+      photos: [
+        'photos/ayaka-01.jpg',   // 兔耳朵：雙手舉在頭上，白牆
+        'photos/ayaka-04.jpg',   // 雙手叉腰：站姿，沒有拿東西
+        'photos/ayaka-05.jpg',   // 藍色的米奇玩偶
+        'photos/ayaka-06.jpg',   // 白色的大玩偶
+        'photos/ayaka-08.jpg',   // 灰色的抱枕
+        'photos/ayaka-09.jpg'    // 花朵貓耳髮箍
+      ],
+      mismatchMs: 1000
+    }
   },
 
   /* ---------- 應援留言 ----------

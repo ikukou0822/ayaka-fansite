@@ -981,6 +981,22 @@ main section:focus { outline: none; }
   .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5) 20px; }
 }
 
+/* 小遊戲頁（games.html）的入口：活動照片下面的一行——小小的牌背圖示、一句話、一個連結。
+   不是卡片（全站的卡片只有信的入口）；遊戲自己的樣式都在 games.css，首頁不載入 */
+.games-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.7em;
+  margin-top: var(--space-5);
+  font-size: var(--step--1);
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+.games-entry__mark { flex: 0 0 auto; width: 16px; height: 20px; }
+.games-entry__text { word-break: auto-phrase; }
+.games-entry__text:empty { min-width: 18em; min-height: 1.7em; }
+
 /* 相簿的第二組（視訊回憶）：細線隔開、小標＋日期，格子樣式和第一組相同 */
 .gallery-group {
   margin-top: var(--space-6);
