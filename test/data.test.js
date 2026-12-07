@@ -170,6 +170,7 @@ function sourceRefs() {
   add('hobbies', DATA.hobbies.sources);
   DATA.timeline.forEach((item) => add(`timeline ${item.date}`, item.sources));
   DATA.works.forEach((work) => { add(`works.${work.id}`, work.sources); add(`works.${work.id}.official`, [work.official]); });
+  (DATA.magazines || []).forEach((mag) => { add(`magazines.${mag.id}.official`, [mag.official]); add(`magazines.${mag.id}`, mag.sources); });
   DATA.interviews.forEach((item) => add(`interviews「${item.title.ja}」`, item.sources));
   DATA.links.forEach((link) => add(`links ${link.url}`, link.sources));
   return refs;
@@ -270,6 +271,121 @@ test('年表：日期由早到晚、同一天不重複；每一筆都有出處�
   const lyricSources = Object.fromEntries(items.filter((entry) => entry.link).map((entry) => [entry.link, entry.sources]));
   assert.ok(lyricSources['love-yourself'].includes('thefirsttimes-2023-08-01'));
   assert.ok(lyricSources['fairy-magic'].includes('tfm-2025-12-11'));
+});
+
+/* ---------- 雜誌介紹（2026-12-08）：magazines、年表的雜誌條目 ---------- */
+
+const MAGAZINE_GROUPS = ['solo', 'members', 'group'];
+/** 'YYYY-MM-DD' 是不是真的存在的日期（2023-02-30 之類的不算） */
+function isRealDate(str) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) { return false; }
+  const [y, m, d] = str.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+test('雜誌：共 17 筆，代號不重複，分類只有三種而且三種都有', () => {
+  assert.ok(Array.isArray(DATA.magazines));
+  assert.equal(DATA.magazines.length, 17, '雜誌筆數變了：新增前請先照 README 的查證規則確認，並一起改這個數字');
+  const ids = DATA.magazines.map((mag) => mag.id);
+  assert.equal(new Set(ids).size, ids.length, '雜誌代號重複');
+  for (const mag of DATA.magazines) {
+    assert.match(mag.id, /^[a-z0-9-]+$/, `雜誌代號只能用小寫英數與連字號：${mag.id}`);
+    assert.ok(MAGAZINE_GROUPS.includes(mag.group), `${mag.id} 的分類只能是 solo、members、group：${mag.group}`);
+  }
+  const count = (group) => DATA.magazines.filter((mag) => mag.group === group).length;
+  assert.deepEqual(MAGAZINE_GROUPS.map(count), [2, 1, 14]);
+  assert.ok(!DATA.works.some((work) => ids.includes(work.id)), '雜誌代號不要和作品代號相同');
+});
+
+test('雜誌：每一筆的必要欄位齊全，日文與中文都不是空字串', () => {
+  const text = (v) => typeof v === 'string' && v.trim().length > 0;
+  for (const mag of DATA.magazines) {
+    assert.ok(text(mag.name), `${mag.id} 缺少雜誌名`);
+    for (const key of ['issue', 'form', 'text']) {
+      assert.ok(mag[key] && text(mag[key].ja) && text(mag[key].zh), `${mag.id} 的 ${key} 缺少日文或中文`);
+    }
+    if (mag.dateLabel !== undefined) {
+      for (const lang of ['ja', 'zh']) {
+        assert.ok(text(mag.dateLabel[lang]) && mag.dateLabel[lang].includes('{date}'), `${mag.id} 的 dateLabel.${lang} 要有 {date}`);
+        assert.doesNotMatch(mag.dateLabel[lang], /発売|發售/, `${mag.id}：另外寫 dateLabel 的是「不是發售」的情況`);
+      }
+    }
+    if (mag.nameLang !== undefined) { assert.equal(mag.nameLang, 'ja'); }
+    // 介紹文：日文用です・ます體結尾；不替本人編造發言
+    assert.match(mag.text.ja, /(です|ます|ました|でした)。$/, `${mag.id}：日文介紹請用です・ます體`);
+    assert.doesNotMatch(mag.text.ja + mag.text.zh, /AYAKAは.*と(話|語)|彩花說|AYAKA 說|她說/, `${mag.id}：介紹文只寫查證過的事實，不寫本人的發言`);
+    const known = ['id', 'group', 'date', 'dateLabel', 'name', 'nameLang', 'issue', 'form', 'text', 'official', 'sources'];
+    assert.deepEqual(Object.keys(mag).filter((key) => !known.includes(key)), [], `${mag.id} 有不認得的欄位（圖片等不放）`);
+  }
+  for (const key of ['magazinesTitle', 'magazinesLead', 'magazineGroupSolo', 'magazineGroupMembers', 'magazineGroupGroup', 'magazineReleased', 'magazinesGroupSummary', 'magazinesGroupNote', 'timelineMagazineLink']) {
+    assert.ok(DATA.ui[key] && text(DATA.ui[key].ja) && text(DATA.ui[key].zh), `ui.${key} 缺少日文或中文`);
+  }
+  for (const lang of ['ja', 'zh']) {
+    assert.ok(DATA.ui.magazineReleased[lang].includes('{date}'), `ui.magazineReleased.${lang} 缺少 {date}`);
+    assert.ok(DATA.ui.magazinesGroupSummary[lang].includes('{count}'), `ui.magazinesGroupSummary.${lang} 缺少 {count}`);
+    assert.match(DATA.ui.worksTitle[lang], /雑誌|雜誌/, `ui.worksTitle.${lang} 要讓人知道這一區有雜誌`);
+    assert.match(DATA.ui.worksLead[lang], /雑誌|雜誌/, `ui.worksLead.${lang} 要讓人知道這一區有雜誌`);
+  }
+});
+
+test('雜誌：發售日是 YYYY-MM-DD 而且是真實存在的日期', () => {
+  assert.equal(isRealDate('2023-02-30'), false);
+  assert.equal(isRealDate('2024-02-29'), true);
+  for (const mag of DATA.magazines) {
+    assert.match(mag.date || '', /^\d{4}-\d{2}-\d{2}$/, `${mag.id} 的日期格式錯誤：${mag.date}`);
+    assert.ok(isRealDate(mag.date), `${mag.id} 的日期不存在：${mag.date}`);
+    assert.ok(mag.date >= '2020-06-30' && mag.date <= DATA.site.lastUpdated.replace(/^\d{4}/, (y) => String(Number(y) + 1)), `${mag.id} 的日期不合理：${mag.date}`);
+  }
+});
+
+test('雜誌：official 與 sources 的代號都存在，來源網址都是 https，查證日期齊全', () => {
+  for (const mag of DATA.magazines) {
+    assert.equal(typeof mag.official, 'string', `${mag.id} 缺少 official`);
+    assert.ok(Array.isArray(mag.sources), `${mag.id} 的 sources 要是陣列（可以是空的）`);
+    const ids = [mag.official, ...mag.sources];
+    assert.equal(new Set(ids).size, ids.length, `${mag.id} 的來源重複`);
+    for (const id of ids) {
+      const src = DATA.sources[id];
+      assert.ok(src, `${mag.id} 的來源代號不存在：${id}`);
+      assert.match(src.url, /^https:\/\/[^\s]+$/, `${id} 的網址要是 https://`);
+      assert.match(src.checked, /^\d{4}-\d{2}-\d{2}$/, `${id} 缺少查證日期`);
+    }
+  }
+});
+
+test('年表：新增的兩筆雜誌條目存在，magazine 都連到存在的雜誌；既有的 NAILEX 文字沒有變', () => {
+  const byDate = (date) => DATA.timeline.find((item) => item.date === date);
+  const magIds = DATA.magazines.map((mag) => mag.id);
+  const linked = DATA.timeline.filter((item) => item.magazine !== undefined);
+  assert.deepEqual(linked.map((item) => [item.date, item.magazine]), [
+    ['2021-12-08', 'nylon-2022-01-se'], ['2023-08-24', 'smart-2023-10'], ['2026-04-23', 'nailex-2026-06-se'],
+  ]);
+  for (const item of linked) {
+    assert.ok(magIds.includes(item.magazine), `${item.date} 的 magazine 找不到雜誌：${item.magazine}`);
+    const mag = DATA.magazines.find((entry) => entry.id === item.magazine);
+    assert.equal(item.date, mag.date, `${item.date}：年表的日期要和雜誌的發售日相同`);
+    assert.ok(item.sources.includes(mag.official), `${item.date} 的出處要包含那一筆雜誌的官方頁面`);
+    assert.ok(item.title.ja && item.title.zh && item.note.ja && item.note.zh, `${item.date} 缺少標題或說明`);
+  }
+  assert.deepEqual(byDate('2021-12-08').title, { ja: 'AYAKA、雑誌「NYLON JAPAN」のソロ表紙に登場', zh: 'AYAKA 登上雜誌《NYLON JAPAN》個人封面' });
+  assert.deepEqual(byDate('2023-08-24').title, { ja: '雑誌「smart」の表紙に5人で登場', zh: '五人登上雜誌《smart》封面' });
+  // 既有的 NAILEX 那一筆：標題、說明、出處都和 2026-11-11 加入時相同，只多了 magazine
+  const nailex = byDate('2026-04-23');
+  assert.deepEqual(nailex.title, { ja: 'AYAKA、雑誌「NAILEX」の表紙に登場', zh: 'AYAKA 登上雜誌《NAILEX》封面' });
+  assert.deepEqual(nailex.note, { ja: '2026年6月号 SPECIAL EDITION。AYAKAのソロ表紙。', zh: '2026 年 6 月號 SPECIAL EDITION，AYAKA 的個人封面。' });
+  assert.deepEqual(nailex.sources, ['niziu-nailex', 'oricon-nailex', 'nailex']);
+  assert.deepEqual(Object.keys(nailex).sort(), ['date', 'magazine', 'note', 'sources', 'title']);
+});
+
+test('雜誌：頁面與資料裡都沒有圖片；app.js 只用安全的方式建立畫面', () => {
+  assert.doesNotMatch(JSON.stringify(DATA.magazines), /\.(jpe?g|png|webp|gif|svg|avif)\b/i, '雜誌資料不放任何圖片');
+  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  assert.doesNotMatch(app, /\.innerHTML|insertAdjacentHTML|\.outerHTML|document\.write|\beval\(|new Function/, 'app.js 不可以用 innerHTML 等方式寫入畫面');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const works = html.slice(html.indexOf('<section id="works"'), html.indexOf('<section id="gallery"'));
+  assert.match(works, /id="magazines"/, '雜誌小節放在 #works 裡');
+  assert.doesNotMatch(works, /<img|<picture|<iframe|style=|\son[a-z]+=/, '#works 裡不放圖片、嵌入元件、行內樣式或行內事件');
 });
 
 test('官方連結：都是 https 網址，文字有日文與中文', () => {

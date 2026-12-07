@@ -163,7 +163,7 @@
       </div>
     </section>
 
-    <!-- 作品與訪談（data.js 的 works、interviews）：文字與外部連結，不放官方圖片、歌詞或嵌入元件 -->
+    <!-- 作品、雜誌與訪談（data.js 的 works、magazines、interviews）：文字與外部連結，不放官方圖片、歌詞或嵌入元件 -->
     <section id="works" class="section section--line" aria-labelledby="works-title" tabindex="-1">
       <div class="section__inner">
         <header class="section__head">
@@ -174,6 +174,12 @@
           <div class="block block--first">
             <h3 class="block__title" data-ui="worksListTitle"></h3>
             <div class="entries" id="works-list"></div>
+          </div>
+          <!-- 雜誌介紹（data.js 的 magazines）：三個分類由 app.js 畫出來；只有文字與官方頁面的連結，不放封面或內頁圖片 -->
+          <div class="block" id="magazines">
+            <h3 class="block__title" data-ui="magazinesTitle"></h3>
+            <p class="block__lead" data-ui="magazinesLead"></p>
+            <div class="mag-groups" id="magazines-list"></div>
           </div>
           <div class="block">
             <h3 class="block__title" data-ui="interviewsTitle"></h3>

@@ -906,6 +906,98 @@ main section:focus { outline: none; }
 }
 .entry__links a { padding: 6px 0; }   /* 手指好按的高度 */
 
+/* ---------- 雜誌介紹（作品、雜誌與訪談的中段） ----------
+   像雜誌後面的「掲載誌一覧」：分類的小標題下面一條較深的細線，接著一筆一筆用淡的細線分開。
+   個人封面、與其他成員：和作品同一種條目（.entry），雜誌名大一級。NiziU 團體：小一級的一覧，預設收合。
+   輕重只靠字級、字重與留白分出來，不用色塊、徽章或卡片；沒有動畫。 */
+.mag-groups { margin-top: var(--space-4); }
+.mag-group + .mag-group { margin-top: var(--space-5); }
+.mag-group__title {
+  margin: 0;
+  font-size: var(--step--1);
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: 0.08em;
+}
+.mag-list,
+.mag-more {
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--line-strong);
+}
+/* 雜誌名（粗）＋期別（一般字重）：長的期別在空格與全形括號處換行，真的放不下才在字中間折 */
+.mag-list > .entry:last-child { border-bottom: 0; padding-bottom: 0; }   /* 一段的結尾不再畫線：下一段的小標題與細線就是分隔 */
+.mag__title { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.mag__name { font-size: var(--step-1); font-weight: 600; }
+.mag__issue { font-weight: 400; word-break: auto-phrase; }   /* 日文在文節處換行（「スペシャル」不拆開） */
+:lang(zh-Hant) .mag__issue { word-break: keep-all; }          /* 中文只在空格、標點處換行（「特別版」不拆開） */
+.mag__title + .mag__form { margin-top: var(--space-1); color: var(--text); font-weight: 500; }
+.mag__date,
+.mag-row__date { font-variant-numeric: tabular-nums; }
+
+/* NiziU 團體：摘要列寫明裡面是什麼、有幾筆；展開後是一覧 */
+.mag-more { border-bottom: 1px solid var(--line); }
+.mag-more__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  cursor: pointer;
+  list-style: none;                 /* 和「出典」相同的小箭頭，不用瀏覽器預設的三角形 */
+}
+.mag-more__summary::-webkit-details-marker { display: none; }
+.mag-more__summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 0.45em; height: 0.45em;
+  margin-left: 0.1em;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);         /* 收合：朝右 */
+}
+.mag-more[open] > .mag-more__summary::before { transform: translate(-0.1em, -0.12em) rotate(135deg); }   /* 展開：朝下 */
+.mag-more__summary:hover { color: var(--accent-strong); }
+.mag-more__note {
+  padding-bottom: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--step--1);
+}
+.mag-row {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+.mag-row:focus { outline: none; }   /* 和 .entry 相同：網址直接指到這一筆時接收焦點，不畫焦點框 */
+.mag-row__date {
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  line-height: 1.7;
+  letter-spacing: 0.04em;
+}
+.mag-row__date time { white-space: nowrap; }
+.mag-row__date { word-break: keep-all; }   /* 「配布開始／開始發放」整個詞換到下一行，不從中間拆開 */
+.mag-row__title { line-height: 1.6; overflow-wrap: anywhere; }
+.mag-row .mag__name { font-size: inherit; }
+.mag-row__form { font-size: var(--step--1); line-height: 1.7; }
+.mag-row__text {
+  margin-top: 2px;
+  max-width: var(--measure);
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  line-height: 1.7;
+}
+.mag-row .entry__links { margin-top: 0; }
+@media (min-width: 600px) {
+  /* 日期對齊成一欄（和年表的日期欄同寬） */
+  .mag-row {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    column-gap: var(--space-3);
+  }
+  .mag-row__date { padding-top: 0.2em; }
+}
+
 /* ---------- 相簿 ----------
    照片是主角：格子裡只有照片和一行說明。沒有編號；整組同一天時日期只在格子上方寫一次。 */
 .gallery {

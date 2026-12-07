@@ -106,13 +106,24 @@ window.SITE_DATA = {
     timelinePlaceholder: { ja: 'これからの出来事は、確認でき次第ここに追加します。', zh: '之後的事件會在確認後陸續補上。' },
     timelineWorkLink: { ja: '作品の紹介を見る', zh: '看作品介紹' },   // 年表裡連到「作品」區的連結文字
 
-    // 作品與訪談（內容在下面的 works、interviews）
-    worksTitle:      { ja: '作品とインタビュー', zh: '作品與訪談' },
-    worksLead:       { ja: '作詞に参加した曲と、インタビューで話していたことを、出典つきで紹介します。', zh: '介紹彩花參與作詞的歌曲，以及她在訪談中談到的內容，都附上出處。' },
+    // 作品、雜誌與訪談（內容在下面的 works、magazines、interviews）
+    worksTitle:      { ja: '作品・雑誌・インタビュー', zh: '作品、雜誌與訪談' },
+    worksLead:       { ja: '作詞に参加した曲、登場した雑誌、インタビューで話していたことを、出典つきで紹介します。', zh: '介紹彩花參與作詞的歌曲、登上的雜誌，以及她在訪談中談到的內容，都附上出處。' },
     worksListTitle:  { ja: 'AYAKAが参加した作品', zh: '彩花參與的作品' },
     workOfficial:    { ja: '公式サイトの作品ページ', zh: '官方網站的作品頁' },
     interviewsTitle: { ja: 'インタビューから', zh: '訪談摘錄' },
     interviewsLead:  { ja: 'インタビューの内容をサイト管理人が短くまとめたもので、本人の言葉そのままではありません。', zh: '以下是網站主人整理的摘要，並非逐字引用。' },
+    // 雜誌介紹（內容在下面的 magazines）：小節標題與說明、三個分類的小標題、日期後面的「発売／發售」、
+    // 團體那一段預設收合的摘要列（{count} 會換成筆數）與展開後的一行說明、年表裡連到雜誌介紹的連結文字
+    magazinesTitle:  { ja: '雑誌', zh: '雜誌介紹' },
+    magazinesLead:   { ja: 'AYAKAが登場した紙の雑誌のうち、公式の情報で確認できたものを載せています。表紙や誌面の画像は載せていません。', zh: '彩花登上的紙本雜誌中，只列出能用官方資訊確認的。本站不放封面與內頁的圖片。' },
+    magazineGroupSolo:    { ja: 'ソロ表紙', zh: '個人封面' },
+    magazineGroupMembers: { ja: 'メンバーと一緒に', zh: '與其他成員' },
+    magazineGroupGroup:   { ja: 'NiziUとして', zh: 'NiziU 團體' },
+    magazineReleased:     { ja: '{date} 発売', zh: '{date} 發售' },
+    magazinesGroupSummary: { ja: 'グループで登場した雑誌の一覧（{count}件）', zh: '團體登場的雜誌一覽（{count} 筆）' },
+    magazinesGroupNote:   { ja: '日付は発売日で、新しい順に並べています。', zh: '日期為發售日，由新到舊排列。' },
+    timelineMagazineLink: { ja: '雑誌の紹介を見る', zh: '看雜誌介紹' },
 
     galleryTitle:    { ja: 'フォト', zh: '相簿' },
     galleryLead:     { ja: '2026年8月23日にイベント会場で撮影した写真と、ビデオ通話の思い出です。写真を選ぶと大きく表示できます。', zh: '2026 年 8 月 23 日在活動現場拍攝的照片，以及視訊回憶。點選照片就能放大瀏覽。' },
@@ -246,6 +257,7 @@ window.SITE_DATA = {
      date 可以寫 'YYYY-MM-DD'、'YYYY-MM' 或 'YYYY'；不確定日期時寫 null。請照日期由早到晚排列，同一天不要重複。
      sources 是出處的代號（對應最下面的 sources）。網站主人自己的經歷沒有出處，改寫 own: true。
      link 是「作品」區某一首歌的 id（works 裡的 id）：加了之後，說明後面會出現「看作品介紹」的連結。
+     magazine 是「雜誌介紹」某一筆的 id（magazines 裡的 id）：加了之後，說明後面會出現「看雜誌介紹」的連結。
      要留一個空白欄位讓自己之後填，就加一筆 { placeholder: true }。 */
   timeline: [
     {
@@ -281,6 +293,13 @@ window.SITE_DATA = {
       sources: ['sony-u']
     },
     {
+      date: '2021-12-08',
+      title: { ja: 'AYAKA、雑誌「NYLON JAPAN」のソロ表紙に登場', zh: 'AYAKA 登上雜誌《NYLON JAPAN》個人封面' },
+      note:  { ja: '2022年1月号 スペシャルエディション（限定版）。ソロ表紙9種のうちのAYAKAバージョン。', zh: '2022 年 1 月號 Special Edition（限定版），九款個人封面中的 AYAKA 版。' },
+      magazine: 'nylon-2022-01-se',
+      sources: ['nylon-niziu-dream', 'sony-nylon-2021-11-04']
+    },
+    {
       date: '2022-08-13',
       title: { ja: 'NiziU 初の単独ツアー', zh: 'NiziU 首次單獨巡演' },
       note:  { ja: '「NiziU Live with U 2022 “Light it Up”」。全国7都市・16公演のアリーナツアー。', zh: '「NiziU Live with U 2022 “Light it Up”」。全國 7 個城市、16 場。' },
@@ -304,6 +323,13 @@ window.SITE_DATA = {
       note:  { ja: '初回生産限定盤Bに収録のユニット曲「LOVE YOURSELF」で、AYAKAが作詞に参加。', zh: '初回生產限定盤 B 收錄的 unit 曲〈LOVE YOURSELF〉，彩花參與作詞。' },
       link: 'love-yourself',
       sources: ['sony-coconut', 'niziu-coconut', 'thefirsttimes-2023-08-01']
+    },
+    {
+      date: '2023-08-24',
+      title: { ja: '雑誌「smart」の表紙に5人で登場', zh: '五人登上雜誌《smart》封面' },
+      note:  { ja: '2023年10月号。MAKO・RIO・AYAKA・MAYUKA・RIMAの5人。', zh: '2023 年 10 月號。MAKO、RIO、AYAKA、MAYUKA、RIMA 五人。' },
+      magazine: 'smart-2023-10',
+      sources: ['smart-2023-10', 'sony-smart-2023-07-25']
     },
     {
       date: '2023-10-30',
@@ -334,6 +360,7 @@ window.SITE_DATA = {
       date: '2026-04-23',
       title: { ja: 'AYAKA、雑誌「NAILEX」の表紙に登場', zh: 'AYAKA 登上雜誌《NAILEX》封面' },
       note:  { ja: '2026年6月号 SPECIAL EDITION。AYAKAのソロ表紙。', zh: '2026 年 6 月號 SPECIAL EDITION，AYAKA 的個人封面。' },
+      magazine: 'nailex-2026-06-se',
       sources: ['niziu-nailex', 'oricon-nailex', 'nailex']
     },
     {
@@ -429,6 +456,259 @@ window.SITE_DATA = {
         zh: '2026 年 5 月受訪時，她選〈Paradise〉為最喜歡的歌，提到聽起來很舒服的旋律，以及演唱會上 WithU 手燈形成的景色。'
       },
       sources: ['realsound-2026-05-22']
+    }
+  ],
+
+  /* ---------- 雜誌介紹（「作品、雜誌與訪談」區的中段） ----------
+     只放「能用出版社、雜誌官方、NiziU 官方或 Sony Music 官方頁面確認」的紙本雜誌；不確定的先記在 TASKS.md 的候選，不放上頁面。
+     id        英文代號（網址錨點是 #magazine-代號；年表的 magazine 也用它）
+     group     分類，只有三種：'solo'（個人封面）、'members'（與其他成員）、'group'（NiziU 團體）
+     date      發售日（YYYY-MM-DD）。免費雜誌等不是「發售」的，另外寫 dateLabel（{date} 會換成日期）
+     name      雜誌名（照官方寫法；日文名稱加 nameLang: 'ja'，中文版才會用日文的發音與字型）
+     issue     期別；form 登場形式；text 一兩句介紹（只寫來源能直接支持的事實，不加形容與感想）
+     official  主要的官方頁面（出處代號）；sources 其他第一手來源（可以是空陣列）
+     不放封面、內頁或任何官方圖片，只用文字與連結。同一期的通常版與特別版寫在同一筆，不重複計算。 */
+  magazines: [
+    {
+      id: 'nailex-2026-06-se',
+      group: 'solo',
+      date: '2026-04-23',
+      name: 'NAILEX',
+      issue: { ja: '2026年6月号 SPECIAL EDITION', zh: '2026 年 6 月號 SPECIAL EDITION' },
+      form: { ja: 'ソロ表紙・特集16ページ', zh: '個人封面、16 頁特輯' },
+      text: {
+        ja: 'SPECIAL EDITIONの表紙を、AYAKAがひとりで飾った号です。誌面には16ページの特集（P.20〜35）があり、3つのネイルとビジュアル、インタビューが載っています。表紙以外の内容は通常版と同じです。',
+        zh: '由 AYAKA 獨自擔任 SPECIAL EDITION 封面的一期。內頁有 16 頁特輯（P.20–35），刊出三款美甲造型、照片與訪談。除了封面，內容與通常版相同。'
+      },
+      official: 'nailex',
+      sources: ['nailex-contents-2026-06', 'niziu-nailex']
+    },
+    {
+      id: 'nylon-2022-01-se',
+      group: 'solo',
+      date: '2021-12-08',
+      name: 'NYLON JAPAN',
+      issue: { ja: '2022年1月号 スペシャルエディション（AYAKAバージョン）', zh: '2022 年 1 月號 Special Edition（AYAKA 版）' },
+      form: { ja: 'ソロ表紙（限定版）', zh: '個人封面（限定版）' },
+      text: {
+        ja: 'ソロ表紙の限定版（全9種）のうち、AYAKAのバージョンです。通常版（2021年11月27日発売）はNiziUの表紙で、表紙・裏表紙・付録以外の内容は共通です。誌面には40ページのNiziU特集があります。',
+        zh: '個人封面的限定版共九種，這是 AYAKA 的版本。通常版（2021 年 11 月 27 日發售）是 NiziU 封面；除了封面、封底與附錄，內容相同，內頁有 40 頁的 NiziU 特輯。'
+      },
+      official: 'nylon-niziu-dream',
+      sources: ['sony-nylon-2021-11-04']
+    },
+    {
+      id: 'smart-2023-10',
+      group: 'members',
+      date: '2023-08-24',
+      name: 'smart',
+      issue: { ja: '2023年10月号', zh: '2023 年 10 月號' },
+      form: { ja: '5人で表紙', zh: '五人封面' },
+      text: {
+        ja: 'MAKO・RIO・AYAKA・MAYUKA・RIMAの5人が、表紙とカバーストーリーに登場した号です。NiziUがユニットで雑誌に出るのは、このときが初めてでした。',
+        zh: 'MAKO、RIO、AYAKA、MAYUKA、RIMA 五人登上封面與封面故事的一期。這是 NiziU 第一次以小組形式登上雜誌。'
+      },
+      official: 'smart-2023-10',
+      sources: ['sony-smart-2023-07-25']
+    },
+    {
+      id: 'cut-2025-03',
+      group: 'group',
+      date: '2025-02-19',
+      name: 'CUT',
+      issue: { ja: '2025年3月号', zh: '2025 年 3 月號' },
+      form: { ja: 'NiziUの表紙・特集32ページ', zh: 'NiziU 封面、32 頁特輯' },
+      text: {
+        ja: 'NiziUが初めて表紙を飾ったCUTです。32ページの特集には、メンバー9人それぞれのソロインタビューと、大森元貴さん（Mrs. GREEN APPLE）との座談会が載っています。AYAKAのソロインタビューもあります。',
+        zh: 'NiziU 第一次登上 CUT 封面。32 頁特輯刊出九位成員各自的個人訪談，以及與大森元貴（Mrs. GREEN APPLE）的座談，其中包括 AYAKA 的個人訪談。'
+      },
+      official: 'cut-2025-02-14',
+      sources: ['cut-2025-01-20', 'cut-2025-02-19']
+    },
+    {
+      id: 'vivi-2024-05-se',
+      group: 'group',
+      date: '2024-03-23',
+      name: 'ViVi',
+      issue: { ja: '2024年5月号 特別版', zh: '2024 年 5 月號 特別版' },
+      form: { ja: 'NiziUの表紙', zh: 'NiziU 封面' },
+      text: {
+        ja: '約3年半ぶりのViViで、特別版の表紙に9人で登場しました。カバーストーリーのインタビューのほか、ソロと集合のステッカーが付録に付いています。',
+        zh: '睽違約三年半再次登上 ViVi，九人擔任特別版封面。除了封面故事的訪談，還附有個人與團體貼紙。'
+      },
+      official: 'kodansha-vivi-2024-03-19',
+      sources: []
+    },
+    {
+      id: 'anan-2339-se',
+      group: 'group',
+      date: '2023-03-08',
+      name: 'anan',
+      issue: { ja: '2339号 スペシャルエディション（CUTE ver.／COOL ver.）', zh: '2339 號 Special Edition（CUTE ver.／COOL ver.）' },
+      form: { ja: 'NiziUの表紙（2種類）', zh: 'NiziU 封面（兩款）' },
+      text: {
+        ja: 'NiziUがananに初めて登場した号です。スペシャルエディションは「CUTE ver.」と「COOL ver.」の2種類で、表紙と誌面のカットが異なります。',
+        zh: 'NiziU 第一次登上 anan 的一期。Special Edition 有「CUTE ver.」與「COOL ver.」兩種，封面與內頁的照片不同。'
+      },
+      official: 'sony-media',
+      sources: []
+    },
+    {
+      id: 'nylon-niziu-issue-2023',
+      group: 'group',
+      date: '2023-03-03',
+      name: 'NYLON JAPAN',
+      issue: { ja: 'NiziU ISSUE（2023年4月号 特別版）', zh: 'NiziU ISSUE（2023 年 4 月號 特別版）' },
+      form: { ja: 'NiziUの両面表紙', zh: 'NiziU 雙面封面' },
+      text: {
+        ja: '両面の表紙をNiziUが飾った特別版です。ディオールの新作リップスティックとのコラボレーションと、ロングインタビューが載っています。',
+        zh: '正反兩面封面都由 NiziU 擔任的特別版，刊出與 Dior 新款唇膏的合作企劃和長篇訪談。'
+      },
+      official: 'nylon-niziu-issue',
+      sources: ['sony-media']
+    },
+    {
+      id: 'cancam-2023-04',
+      group: 'group',
+      date: '2023-02-22',
+      name: 'CanCam',
+      issue: { ja: '2023年4月号 通常版', zh: '2023 年 4 月號 通常版' },
+      form: { ja: 'NiziUの表紙・特集13ページ', zh: 'NiziU 封面、13 頁特輯' },
+      text: {
+        ja: '『映画ドラえもん のび太と空の理想郷（ユートピア）』の主題歌を担当したNiziUが、ドラえもんと一緒に表紙を飾りました。13ページの特集にはユニット別のインタビューがあり、AYAKAはダンスライン（MAKO・RIO・MAYA・AYAKA）で登場しています。',
+        zh: '為《電影哆啦A夢：大雄與天空的理想鄉》演唱主題曲的 NiziU，和哆啦A夢一起登上封面。13 頁特輯中有分組訪談，AYAKA 在舞蹈組（MAKO、RIO、MAYA、AYAKA）。'
+      },
+      official: 'cancam-2023-02-13',
+      sources: []
+    },
+    {
+      id: 'chfiles-2021-12',
+      group: 'group',
+      date: '2021-12-20',
+      // 免費雜誌沒有「發售」，日期後面改寫「配布開始／開始發放」
+      dateLabel: { ja: '{date} 配布開始', zh: '{date} 開始發放' },
+      name: 'ch FILES',
+      issue: { ja: '1月号', zh: '1 月號' },
+      form: { ja: 'NiziUの表紙・特集（フリーマガジン）', zh: 'NiziU 封面與特輯（免費雜誌）' },
+      text: {
+        ja: '全国の高校図書館で無料配布される、高校生参加型のフリーマガジンです。NiziUが表紙と特集に登場しました。',
+        zh: '在日本各地高中圖書館免費發放、由高中生參與製作的免費雜誌。NiziU 登上封面與特輯。'
+      },
+      official: 'sony-media',
+      sources: []
+    },
+    {
+      id: 'mensnonno-2021-12-se',
+      group: 'group',
+      date: '2021-11-09',
+      name: 'MEN\'S NON-NO',
+      issue: { ja: '2021年12月号 特別版（増刊）', zh: '2021 年 12 月號 特別版（增刊）' },
+      form: { ja: 'NiziUの表紙', zh: 'NiziU 封面' },
+      text: {
+        ja: '9人そろってメンズファッション誌に登場したのは、この号が初めてです。表紙と誌面で、カラフルなストリートスタイルとモノトーンの2つの衣装を着ています。',
+        zh: '九人一起登上男性時尚雜誌，這一期是第一次。封面與內頁穿上繽紛的街頭風與黑白兩套造型。'
+      },
+      official: 'mensnonno-2021-10-28',
+      sources: ['sony-mensnonno-2021-10-28']
+    },
+    {
+      id: 'vogue-2021-02',
+      group: 'group',
+      date: '2020-12-28',
+      name: 'VOGUE JAPAN',
+      issue: { ja: '2021年2月号', zh: '2021 年 2 月號' },
+      form: { ja: 'NiziUの特集（表紙ではありません）', zh: 'NiziU 特輯（非封面）' },
+      text: {
+        ja: '「VOGUE JAPAN WOMEN OF THE YEAR 2020」の受賞者として、NiziUが登場しました。ポートレートとインタビューが載っています。',
+        zh: 'NiziU 以「VOGUE JAPAN WOMEN OF THE YEAR 2020」得主的身分登場，刊出肖像照與訪談。'
+      },
+      official: 'condenast-vogue-2020-12-23',
+      sources: ['sony-media']
+    },
+    {
+      id: 'nikkei-ent-2021-01',
+      group: 'group',
+      date: '2020-12-04',
+      name: '日経エンタテインメント！',
+      nameLang: 'ja',
+      issue: { ja: '2021年1月号', zh: '2021 年 1 月號' },
+      form: { ja: 'NiziUの表紙・巻頭特集', zh: 'NiziU 封面、卷頭特輯' },
+      text: {
+        ja: '表紙と巻頭特集がNiziUです。座談とソロインタビューが載り、ポストカードと両面ピンナップが付録に付きました。',
+        zh: '封面與卷頭特輯都是 NiziU，刊出座談與個人訪談，並附明信片與雙面海報。'
+      },
+      official: 'nikkei-ent-2021',
+      sources: ['sony-media']
+    },
+    {
+      id: 'mini-2021-01',
+      group: 'group',
+      date: '2020-12-01',
+      name: 'mini',
+      issue: { ja: '2021年1月号', zh: '2021 年 1 月號' },
+      form: { ja: 'NiziUの表紙・巻頭特集', zh: 'NiziU 封面、卷頭特輯' },
+      text: {
+        ja: 'NiziUが表紙と巻頭特集に登場した号です。',
+        zh: 'NiziU 登上封面與卷頭特輯的一期。'
+      },
+      official: 'sony-media',
+      sources: []
+    },
+    {
+      id: 'aera-2020-12-07',
+      group: 'group',
+      date: '2020-11-30',
+      name: 'AERA',
+      issue: { ja: '2020年12月7日号', zh: '2020 年 12 月 7 日號' },
+      form: { ja: 'NiziUの表紙', zh: 'NiziU 封面' },
+      text: {
+        ja: 'NiziUが表紙に登場しました。撮影は蜷川実花さんです。',
+        zh: 'NiziU 登上封面，由蜷川實花拍攝。'
+      },
+      official: 'sony-media',
+      sources: []
+    },
+    {
+      id: 'cancam-2021-01',
+      group: 'group',
+      date: '2020-11-19',
+      name: 'CanCam',
+      issue: { ja: '2021年1月号（通常版・特別版）', zh: '2021 年 1 月號（通常版、特別版）' },
+      form: { ja: 'NiziUの表紙（2種類）', zh: 'NiziU 封面（兩款）' },
+      text: {
+        ja: '通常版と特別版、どちらの表紙もNiziUです。誌面にはNiziU特集があり、ステッカーが付録に付きました。',
+        zh: '通常版與特別版的封面都是 NiziU。內頁有 NiziU 特輯，並附貼紙。'
+      },
+      official: 'cancam-2020-11-13',
+      sources: ['sony-media']
+    },
+    {
+      id: 'vivi-2021-01',
+      group: 'group',
+      date: '2020-11-18',
+      name: 'ViVi',
+      issue: { ja: '2021年1月号（通常版・特別版）', zh: '2021 年 1 月號（通常版、特別版）' },
+      form: { ja: 'NiziUの表紙（2種類）', zh: 'NiziU 封面（兩款）' },
+      text: {
+        ja: '通常版と特別版、2種類の表紙をどちらもNiziUが飾りました。カバーストーリーは16ページです。講談社の発表では、テニスウェアの撮影でラケットを握るAYAKAにも触れています。',
+        zh: '通常版與特別版兩款封面都由 NiziU 擔任，封面故事共 16 頁。講談社的新聞稿也提到，網球裝的拍攝中有 AYAKA 握著球拍的身影。'
+      },
+      official: 'kodansha-vivi-2020-11-16',
+      sources: ['sony-media']
+    },
+    {
+      id: 'nylon-global-issue-2020',
+      group: 'group',
+      date: '2020-11-16',
+      name: 'NYLON JAPAN',
+      issue: { ja: 'GLOBAL ISSUE（2021年1月号増刊）', zh: 'GLOBAL ISSUE（2021 年 1 月號增刊）' },
+      form: { ja: 'NiziUのW表紙', zh: 'NiziU 雙封面' },
+      text: {
+        ja: 'NiziUがW表紙を飾った増刊号です。ファッションストーリーは40ページあります。',
+        zh: '由 NiziU 擔任雙封面的增刊，時尚專題共 40 頁。'
+      },
+      official: 'nylon-global-issue',
+      sources: ['sony-media']
     }
   ],
 
@@ -573,9 +853,31 @@ window.SITE_DATA = {
     'tft-awake-tour':           { name: 'THE FIRST TIMES', url: 'https://www.thefirsttimes.jp/?p=573602', published: null, checked: '2026-11-11' },
     'tft-face-to-face':         { name: 'THE FIRST TIMES', url: 'https://www.thefirsttimes.jp/?p=724303', published: null, checked: '2026-11-11' },
     'sony-new-emotion':         { name: 'Sony Music', url: 'https://www.sonymusic.co.jp/artist/niziu/info/576831', published: null, checked: '2026-11-11' },
-    'niziu-nailex':             { name: { ja: 'NiziU公式サイト', zh: 'NiziU 官方網站' }, url: 'https://niziu.com/s/n123/news/detail/12076', published: null, checked: '2026-11-11' },
+    'niziu-nailex':             { name: { ja: 'NiziU公式サイト', zh: 'NiziU 官方網站' }, url: 'https://niziu.com/s/n123/news/detail/12076', published: '2026-04-02', checked: '2026-12-08' },
     'oricon-nailex':            { name: 'ORICON NEWS', url: 'https://www.oricon.co.jp/news/2449247/full/', published: null, checked: '2026-11-11' },
-    'nailex':                   { name: 'NAILEX', url: 'https://nailex.jp/magazine/nailex-6-special-editionniziu-ayaka', published: null, checked: '2026-11-11' },
+    'nailex':                   { name: 'NAILEX', url: 'https://nailex.jp/magazine/nailex-6-special-editionniziu-ayaka', published: '2026-04-17', checked: '2026-12-08' },
+
+    // ── 雜誌介紹：2026-12-08 逐筆打開出版社、雜誌官方、NiziU 官方、Sony Music 官方頁面核對後加入
+    //    （上面的 niziu-nailex、nailex 同一天重新核對並補上刊登日期；oricon-nailex 只有年表在用，這次沒有重新核對）
+    'nailex-contents-2026-06':  { name: 'NAILEX', url: 'https://nailex.jp/magazine/2606-contents', published: '2026-04-23', checked: '2026-12-08' },
+    'nylon-niziu-dream':        { name: 'NYLON JAPAN', url: 'https://www.nylon.jp/NiziU_Dream', published: null, checked: '2026-12-08' },
+    'sony-nylon-2021-11-04':    { name: { ja: 'ソニーミュージック公式サイト', zh: 'Sony Music 官方網站' }, url: 'https://www.sonymusic.co.jp/artist/niziu/info/534766', published: '2021-11-04', checked: '2026-12-08' },
+    'smart-2023-10':            { name: { ja: 'smart 公式サイト', zh: 'smart 官方網站' }, url: 'https://smartmag.jp/smart/43784/', published: '2023-08-24', checked: '2026-12-08' },
+    'sony-smart-2023-07-25':    { name: { ja: 'ソニーミュージック公式サイト', zh: 'Sony Music 官方網站' }, url: 'https://www.sonymusic.co.jp/artist/niziu/info/554293', published: '2023-07-25', checked: '2026-12-08' },
+    'nylon-global-issue':       { name: 'NYLON JAPAN', url: 'https://www.nylon.jp/global_issue', published: null, checked: '2026-12-08' },
+    'kodansha-vivi-2020-11-16': { name: { ja: '講談社のプレスリリース', zh: '講談社新聞稿' }, url: 'https://prtimes.jp/main/html/rd/p/000002908.000001719.html', published: '2020-11-16', checked: '2026-12-08' },
+    'cancam-2020-11-13':        { name: 'CanCam.jp', url: 'https://cancam.jp/cancam202101', published: '2020-11-13', checked: '2026-12-08' },
+    'sony-media':               { name: { ja: 'ソニーミュージック公式サイト（メディア情報）', zh: 'Sony Music 官方網站（媒體資訊）' }, url: 'https://www.sonymusic.co.jp/artist/niziu/media/', published: null, checked: '2026-12-08' },
+    'nikkei-ent-2021':          { name: { ja: '日経エンタテインメント！ バックナンバー', zh: '日經 Entertainment! 過刊一覽' }, url: 'https://project.nikkeibp.co.jp/ent/archives/2021/', published: null, checked: '2026-12-08' },
+    'condenast-vogue-2020-12-23':{ name: { ja: 'コンデナスト・ジャパンのプレスリリース', zh: 'Condé Nast Japan 新聞稿' }, url: 'https://prtimes.jp/main/html/rd/p/000000754.000000930.html', published: '2020-12-23', checked: '2026-12-08' },
+    'mensnonno-2021-10-28':     { name: 'MEN\'S NON-NO WEB', url: 'https://www.mensnonno.jp/information/news/132814/', published: '2021-10-28', checked: '2026-12-08' },
+    'sony-mensnonno-2021-10-28':{ name: { ja: 'ソニーミュージック公式サイト', zh: 'Sony Music 官方網站' }, url: 'https://www.sonymusic.co.jp/artist/niziu/info/534543', published: '2021-10-28', checked: '2026-12-08' },
+    'cancam-2023-02-13':        { name: 'CanCam.jp', url: 'https://cancam.jp/archives/1238939', published: '2023-02-13', checked: '2026-12-08' },
+    'nylon-niziu-issue':        { name: 'NYLON JAPAN', url: 'https://www.nylon.jp/NIZIUISSUE', published: null, checked: '2026-12-08' },
+    'kodansha-vivi-2024-03-19': { name: { ja: '講談社のプレスリリース', zh: '講談社新聞稿' }, url: 'https://prtimes.jp/main/html/rd/p/000005976.000001719.html', published: '2024-03-19', checked: '2026-12-08' },
+    'cut-2025-02-14':           { name: { ja: 'CUT 編集部日記', zh: 'CUT 編輯部日記' }, url: 'https://rockinon.com/blog/cut/211563', published: '2025-02-14', checked: '2026-12-08' },
+    'cut-2025-01-20':           { name: { ja: 'CUT 編集部日記', zh: 'CUT 編輯部日記' }, url: 'https://rockinon.com/blog/cut/211403', published: '2025-01-20', checked: '2026-12-08' },
+
     'niziu-the-cinema':         { name: { ja: 'NiziU公式サイト', zh: 'NiziU 官方網站' }, url: 'https://niziu.com/s/n123/news/detail/12014', published: null, checked: '2026-11-11' },
     'pia-the-cinema':           { name: { ja: 'チケットぴあ', zh: 'Ticket Pia' }, url: 'https://t.pia.jp/en/pia/event/event.do?eventBundleCd=b2667309', published: null, checked: '2026-11-11' },
     'niziu-portfolio':          { name: { ja: 'NiziU公式サイト', zh: 'NiziU 官方網站' }, url: 'https://niziu.com/s/n123/news/detail/12110', published: null, checked: '2026-11-11' }

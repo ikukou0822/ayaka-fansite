@@ -1113,7 +1113,7 @@ async function switchLang(page, lang) {
             interviewsExpected: D.interviews.length,
             dates,
             timelineExpected: D.timeline.filter((t) => !t.placeholder).length,
-            tlLinks: all('.timeline__link').map((a) => ({ href: a.getAttribute('href'), target: !!document.querySelector(a.getAttribute('href')), label: a.getAttribute('aria-label') })),
+            tlLinks: all('.timeline__link[href^="#work-"]').map((a) => ({ href: a.getAttribute('href'), target: !!document.querySelector(a.getAttribute('href')), label: a.getAttribute('aria-label') })),
             tlLinksExpected: D.timeline.filter((t) => t.link).length,
             sourceLists: ['#profile-sources-list', '#timeline-sources-list'].map((s) => all(s + ' li').length),
             summaries: all('.sources__summary').map(txt),
@@ -1128,7 +1128,7 @@ async function switchLang(page, lang) {
             emptyNew: all('.block__title, .block__lead, .entry__title, .entry__meta, .entry__text, .links__title, .sources__summary').filter((n) => !txt(n)).length,
             navLinks: all('.site-nav__list a').length,
             navTops: Array.from(new Set(all('.site-nav__list a').map((a) => Math.round(a.getBoundingClientRect().top)))).length,
-            headings: all('#works h2, #works h3, #works h4, #profile h2, #profile h3').map((h) => h.tagName).join(' '),
+            headings: all('#works h2, #works h3, #works h4, #works h5, #profile h2, #profile h3').map((h) => h.tagName).join(' '),
           };
         });
         ok(`profile: only filled rows are shown, no placeholders ${tag}`, c.profileRows === c.profileExpected && c.profileRows >= 9 && c.placeholders === 0 && !/確認中|待補/.test(c.profileText), JSON.stringify({ rows: c.profileRows, expected: c.profileExpected, placeholders: c.placeholders }));
@@ -1142,7 +1142,7 @@ async function switchLang(page, lang) {
         ok(`official links: site and Instagram, handle outside the underlined link, account source noted ${tag}`, c.links.join() === c.linksExpected.join() && c.links.length >= 2 && /^@/.test(c.handle) && /SPUR/.test(c.linksNote) && c.noteLink, JSON.stringify({ links: c.links, handle: c.handle, note: c.linksNote }));
         ok(`external links: https, new tab, rel="noopener noreferrer", screen-reader hint ${tag}`, c.ext.length >= 20 && c.ext.length === c.blank && c.ext.every((a) => /^https:\/\//.test(a.href) && a.target === '_blank' && /\bnoopener\b/.test(a.rel) && /\bnoreferrer\b/.test(a.rel) && a.hint.length > 3), JSON.stringify(c.ext.filter((a) => !(a.target === '_blank' && /\bnoopener\b/.test(a.rel) && /\bnoreferrer\b/.test(a.rel))).slice(0, 3)) + ` (${c.ext.length} external, ${c.blank} target=_blank)`);
         ok(`no missing strings in the new blocks ${tag}`, c.emptyUi.length === 0 && c.emptyNew === 0, JSON.stringify({ ui: c.emptyUi, empty: c.emptyNew }));
-        ok(`heading levels: h2 > h3 > h4 in profile and works ${tag}`, c.headings === 'H2 H3 H2 H3 H4 H4 H3 H4 H4', c.headings);
+        ok(`heading levels: h2 > h3 > h4 (> h5 for magazine entries) in profile and works ${tag}`, c.headings === 'H2 H3 H2 H3 H4 H4 H3 H4 H5 H5 H4 H5 H4 H3 H4 H4', c.headings);
         ok(`nav: seven items${width >= 900 ? ' on one row' : ''} ${tag}`, c.navLinks === 7 && (width < 900 || c.navTops === 1), JSON.stringify({ links: c.navLinks, rows: c.navTops }));
 
         // 展開兩個出處清單之後：沒有橫向捲動，連結與文字都在畫面內
@@ -1183,7 +1183,7 @@ async function switchLang(page, lang) {
       await page.keyboard.press('Enter');
       ok(`sources: Enter closes the list again @${width}`, await page.evaluate(() => !document.querySelector('#profile-sources').open));
 
-      const link = page.locator('.timeline__link').first();
+      const link = page.locator('.timeline__link[href^="#work-"]').first();
       await link.scrollIntoViewIfNeeded();
       await link.focus();
       await page.keyboard.press('Enter');
@@ -1222,6 +1222,256 @@ async function switchLang(page, lang) {
           await context.close();
         }
       }
+    }
+    /* ---------- 雜誌介紹（2026-12-08）：#works 裡的「雑誌／雜誌介紹」小節與年表的雜誌條目 ---------- */
+    for (const width of [320, 375, 390, 768, 1280, 1440]) {
+      for (const lang of ['ja', 'zh']) {
+        const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900 });
+        const outside = [];
+        page.on('request', (r) => { const u = r.url(); if (!u.startsWith(baseUrl) && !u.startsWith('data:') && !u.startsWith('about:')) outside.push(u); });
+        await page.goto(baseUrl, { waitUntil: 'load' });
+        if (lang === 'zh') {
+          await page.evaluate(() => localStorage.setItem(window.SITE_DATA.site.storageKey, 'zh'));
+          await page.goto(baseUrl, { waitUntil: 'load' });
+        }
+        await settle(page);
+        const tag = `@${width} ${lang}`;
+        const m = await page.evaluate((lang) => {
+          const D = window.SITE_DATA;
+          const txt = (el) => (el ? el.textContent.trim() : '');
+          const own = (el) => (el ? Array.from(el.childNodes).filter((n) => n.nodeType === 3 || !n.classList || !n.classList.contains('visually-hidden')).map((n) => n.textContent).join('').trim() : '');
+          const all = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+          const box = document.querySelector('#magazines');
+          const fmt = (d) => { const [y, mo, da] = d.split('-').map(Number); return lang === 'zh' ? `${y} 年 ${mo} 月 ${da} 日` : `${y}年${mo}月${da}日`; };
+          const items = all('[id^="magazine-"]', box).map((el) => {
+            const mag = D.magazines.find((x) => 'magazine-' + x.id === el.id);
+            const time = el.querySelector('time');
+            const links = all('.entry__links a', el);
+            const label = mag ? mag.name + ' ' + mag.issue[lang] : '';
+            return {
+              id: el.id, known: !!mag, li: el.tagName === 'LI', inList: !!el.parentElement && el.parentElement.tagName === 'UL',
+              group: el.closest('.mag-group') ? el.closest('.mag-group').querySelector('h4').id : '',
+              nameOk: !!mag && txt(el.querySelector('.mag__name')) === mag.name,
+              issueOk: !!mag && txt(el.querySelector('.mag__issue')) === mag.issue[lang],
+              formOk: !!mag && txt(el.querySelector('.mag__form, .mag-row__form')) === mag.form[lang],
+              textOk: !!mag && txt(el.querySelector('.entry__text, .mag-row__text')) === mag.text[lang],
+              dateOk: !!mag && !!time && time.getAttribute('datetime') === mag.date && txt(time) === fmt(mag.date),
+              dateLine: txt(el.querySelector('.mag__date, .mag-row__date')),
+              heading: el.querySelector('h5') ? 'H5' : (el.querySelector('h1, h2, h3, h4, h6') ? 'other' : ''),
+              tabindex: el.getAttribute('tabindex'),
+              links: links.map((a) => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel, cls: a.className, text: own(a), hint: txt(a.querySelector('.visually-hidden')), named: txt(a.querySelector('.visually-hidden')).includes(label) })),
+              expected: mag ? [mag.official].concat(mag.sources).map((id) => D.sources[id].url) : [],
+            };
+          });
+          const more = box.querySelector('details');
+          const tlItem = (d) => all('#timeline-list li').find((x) => x.querySelector('time') && x.querySelector('time').getAttribute('datetime') === d);
+          const tlShown = (d) => { const li = tlItem(d); const t = D.timeline.find((x) => x.date === d); return !!li && !!t && txt(li.querySelector('h3')) === t.title[lang] && txt(li.querySelector('.timeline__note')).startsWith(t.note[lang]); };
+          return {
+            hidden: box.hidden, inWorks: !!box.closest('#works'),
+            after: !!box.previousElementSibling && !!box.previousElementSibling.querySelector('#works-list'),
+            before: !!box.nextElementSibling && !!box.nextElementSibling.querySelector('#interviews-list'),
+            title: txt(box.querySelector('h3')), lead: txt(box.querySelector('.block__lead')),
+            sectionTitle: txt(document.querySelector('#works-title')), sectionLead: txt(document.querySelector('#works .section__lead')),
+            expectTitle: D.ui.magazinesTitle[lang], expectLead: D.ui.magazinesLead[lang], expectSectionTitle: D.ui.worksTitle[lang],
+            groups: all('.mag-group', box).map((g) => {
+              const ul = g.querySelector('ul');
+              return { id: g.querySelector('h4').id, title: txt(g.querySelector('h4')), count: all('[id^="magazine-"]', g).length, list: ul ? [ul.getAttribute('role'), ul.getAttribute('aria-labelledby'), Array.from(ul.children).every((c) => c.tagName === 'LI')].join() : '' };
+            }),
+            expectGroups: [['magazines-solo', D.ui.magazineGroupSolo[lang]], ['magazines-members', D.ui.magazineGroupMembers[lang]], ['magazines-group', D.ui.magazineGroupGroup[lang]]].map(([id, title]) => ({ id, title, count: D.magazines.filter((x) => 'magazines-' + x.group === id).length, list: ['list', id, true].join() })),
+            items, total: D.magazines.length,
+            orderOk: all('.mag-group', box).every((g) => { const d = all('time', g).map((t) => t.getAttribute('datetime')); return d.join() === d.slice().sort().reverse().join(); }),
+            more: more ? { open: more.open, summary: txt(more.querySelector('summary')), note: txt(more.querySelector('.mag-more__note')), rows: all('.mag-row', more).length, rowVisible: all('.mag-row', more).some((r) => (typeof r.checkVisibility === 'function' ? r.checkVisibility() : r.getBoundingClientRect().height > 0)) } : null,
+            expectSummary: D.ui.magazinesGroupSummary[lang].replace('{count}', String(D.magazines.filter((x) => x.group === 'group').length)),
+            released: D.ui.magazineReleased[lang].replace('{date}', '').trim(),
+            images: all('img, picture, svg, iframe, video, canvas, object, embed', box).length,
+            inlineStyle: all('[style]', box).length,
+            badges: all('.mag-group, .mag-group *', box).filter((n) => {
+              if (n.closest('.visually-hidden')) { return false; }
+              const cs = getComputedStyle(n);
+              return parseFloat(cs.borderTopLeftRadius) > 0 || cs.boxShadow !== 'none' || cs.backgroundImage !== 'none' || cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.animationName !== 'none';
+            }).map((n) => n.className).slice(0, 5),
+            tl: all('.timeline__link[href^="#magazine-"]').map((a) => ({ href: a.getAttribute('href'), date: a.closest('li').querySelector('time').getAttribute('datetime'), target: !!document.getElementById(a.getAttribute('href').slice(1)), text: txt(a), label: a.getAttribute('aria-label') || '' })),
+            tlExpected: D.timeline.filter((t) => t.magazine).map((t) => ({ href: '#magazine-' + t.magazine, date: t.date, name: D.magazines.find((x) => x.id === t.magazine).name })),
+            tlText: D.ui.timelineMagazineLink[lang],
+            nailex: tlShown('2026-04-23'),
+            tlNew: ['2021-12-08', '2023-08-24'].map(tlShown),
+          };
+        }, lang);
+        ok(`magazines: the block sits in #works between the works and the interviews, titled and introduced ${tag}`, !m.hidden && m.inWorks && m.after && m.before && m.title === m.expectTitle && m.lead === m.expectLead && m.sectionTitle === m.expectSectionTitle && /雑誌|雜誌/.test(m.sectionTitle) && /雑誌|雜誌/.test(m.sectionLead), JSON.stringify({ title: m.title, section: m.sectionTitle }));
+        ok(`magazines: three groups in order (solo, with members, as NiziU), each a labelled list ${tag}`, JSON.stringify(m.groups) === JSON.stringify(m.expectGroups) && m.groups.length === 3, JSON.stringify(m.groups));
+        ok(`magazines: all ${m.total} entries are rendered once, as list items, newest first within each group ${tag}`, m.items.length === 17 && m.total === 17 && new Set(m.items.map((i) => i.id)).size === 17 && m.items.every((i) => i.known && i.li && i.inList && i.tabindex === '-1') && m.orderOk, JSON.stringify(m.items.filter((i) => !(i.known && i.li && i.inList)).map((i) => i.id)));
+        ok(`magazines: every entry shows name, issue, date, form and text from data.js ${tag}`, m.items.every((i) => i.nameOk && i.issueOk && i.formOk && i.textOk && i.dateOk), JSON.stringify(m.items.filter((i) => !(i.nameOk && i.issueOk && i.formOk && i.textOk && i.dateOk)).map((i) => [i.id, i.nameOk, i.issueOk, i.formOk, i.textOk, i.dateOk])));
+        ok(`magazines: full entries have an h5 title and say "released"; index rows have no heading; the free magazine never says "released" ${tag}`,
+          m.items.filter((i) => i.group !== 'magazines-group').every((i) => i.heading === 'H5' && i.dateLine.includes(m.released))
+          && m.items.filter((i) => i.group === 'magazines-group').every((i) => i.heading === '')
+          && m.items.filter((i) => i.id === 'magazine-chfiles-2021-12').length === 1
+          && m.items.filter((i) => i.id === 'magazine-chfiles-2021-12').every((i) => !/発売|發售/.test(i.dateLine) && /配布開始|開始發放/.test(i.dateLine)),
+          JSON.stringify(m.items.map((i) => [i.id, i.heading, i.dateLine]).slice(0, 4)));
+        ok(`magazines: every entry links to its official page first, then its other sources ${tag}`, m.items.every((i) => i.links.length >= 1 && i.links.map((l) => l.href).join() === i.expected.join()), JSON.stringify(m.items.filter((i) => i.links.map((l) => l.href).join() !== i.expected.join()).map((i) => i.id)));
+        ok(`magazines: links are plain https text links, new tab, rel="noopener noreferrer", named after the magazine for screen readers ${tag}`, m.items.every((i) => i.links.every((l) => /^https:\/\//.test(l.href) && l.target === '_blank' && /\bnoopener\b/.test(l.rel) && /\bnoreferrer\b/.test(l.rel) && l.cls === 'ext-link' && l.text.length > 2 && l.named && l.hint.length > 6)), JSON.stringify(m.items.flatMap((i) => i.links.filter((l) => !(l.target === '_blank' && l.named)).map((l) => [i.id, l.href])).slice(0, 3)));
+        ok(`magazines: the NiziU list is collapsed by default behind a summary that says what it is and how many ${tag}`, !!m.more && !m.more.open && m.more.summary === m.expectSummary && /14/.test(m.more.summary) && m.more.rows === 14 && !m.more.rowVisible && m.more.note.length > 5, JSON.stringify(m.more));
+        ok(`magazines: no images, embeds or inline styles; no rounded boxes, fills, shadows, gradients or animation ${tag}`, m.images === 0 && m.inlineStyle === 0 && m.badges.length === 0, JSON.stringify({ images: m.images, style: m.inlineStyle, badges: m.badges }));
+        ok(`timeline: the three magazine entries link to existing entries and name the magazine ${tag}`, m.tl.length === 3 && m.tl.every((l, i) => l.href === m.tlExpected[i].href && l.date === m.tlExpected[i].date && l.target && l.text === m.tlText && l.label.includes(m.tlExpected[i].name) && l.label.startsWith(m.tlText)), JSON.stringify(m.tl));
+        ok(`timeline: the two new entries are shown and the NAILEX entry keeps its text ${tag}`, m.nailex && m.tlNew.every(Boolean), JSON.stringify({ nailex: m.nailex, added: m.tlNew }));
+        ok(`magazines: no requests leave the site while the page loads ${tag}`, outside.length === 0, JSON.stringify(outside.slice(0, 3)));
+
+        // 收合與展開兩種狀態：沒有橫向捲軸，雜誌小節裡沒有任何元素或文字超出畫面
+        for (const state of ['closed', 'open']) {
+          if (state === 'open') await page.evaluate(() => { document.querySelector('#magazines details').open = true; });
+          const o = await page.evaluate(() => {
+            const vw = document.documentElement.clientWidth;
+            const box = document.querySelector('#magazines');
+            const nodes = Array.from(box.querySelectorAll('*')).filter((n) => !n.closest('.visually-hidden'));
+            const out = nodes.filter((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && (b.right > vw + 0.5 || b.left < -0.5); }).map((n) => n.className + ':' + n.textContent.slice(0, 20));
+            const clipped = nodes.filter((n) => getComputedStyle(n).display !== 'inline' && n.scrollWidth > n.clientWidth + 1).map((n) => n.className + ':' + n.textContent.slice(0, 20));
+            const lineBoxes = Array.from(box.querySelectorAll('.mag__name, .mag__issue, .mag-row__date time, .entry__links a')).filter((n) => Array.from(n.getClientRects()).some((b) => b.right > vw + 0.5 || b.left < -0.5)).length;
+            return { sw: document.documentElement.scrollWidth, vw, out: out.slice(0, 5), clipped: clipped.slice(0, 5), lineBoxes, height: Math.round(box.getBoundingClientRect().height) };
+          });
+          ok(`magazines (${state}): no horizontal scroll, nothing outside the viewport, no clipped text ${tag}`, o.sw <= o.vw && o.out.length === 0 && o.clipped.length === 0 && o.lineBoxes === 0, JSON.stringify(o));
+          report.info[`magazines_height_${state}_${lang}_${width}`] = o.height;
+        }
+        const wraps = await page.evaluate(() => ['magazine-nylon-global-issue-2020', 'magazine-anan-2339-se', 'magazine-nylon-2022-01-se'].map((id) => {
+          const t = document.querySelector('#' + id + ' .mag__title, #' + id + ' .mag-row__title');
+          const b = t.getBoundingClientRect();
+          return { id, lines: Math.round(b.height / parseFloat(getComputedStyle(t).lineHeight)), right: Math.round(b.right), vw: document.documentElement.clientWidth };
+        }));
+        ok(`magazines: long names and issues wrap inside the column ${tag}`, wraps.every((w) => w.lines >= 1 && w.lines <= 4 && w.right <= w.vw), JSON.stringify(wraps));
+        if (width === 320) ok(`magazines: the longest titles really wrap at 320px ${tag}`, wraps.every((w) => w.lines >= 2), JSON.stringify(wraps));
+        if (width >= 600) {
+          const cols = await page.evaluate(() => {
+            const rows = Array.from(document.querySelectorAll('.mag-row'));
+            const lefts = (sel) => Array.from(new Set(rows.map((r) => Math.round(r.querySelector(sel).getBoundingClientRect().left)))).length;
+            return { dateLefts: lefts('.mag-row__date'), bodyLefts: lefts('.mag-row__body'), nums: getComputedStyle(document.querySelector('.mag-row__date')).fontVariantNumeric };
+          });
+          ok(`magazines: dates line up in one column with tabular figures ${tag}`, cols.dateLefts === 1 && cols.bodyLefts === 1 && /tabular-nums/.test(cols.nums), JSON.stringify(cols));
+        }
+        await page.locator('#magazines').scrollIntoViewIfNeeded();
+        await page.locator('#magazines').screenshot({ path: path.join(outDir, `magazines-open-${lang}-${width}.png`) });
+        ok(`magazines: no console errors or CSP violations ${tag}`, page.__errors.length === 0 && (await page.evaluate(() => window.__cspViolations)).length === 0, JSON.stringify(page.__errors.slice(0, 3)));
+        await context.close();
+      }
+    }
+    for (const width of [375, 1280]) {
+      // 切換語言：整個小節的文字都換（含日期格式），展開的一覧維持展開；鍵盤：摘要列可以用 Enter 展開、有焦點框
+      const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900 });
+      await page.goto(baseUrl, { waitUntil: 'load' });
+      await settle(page);
+      const snap = () => page.evaluate(() => {
+        const box = document.querySelector('#magazines');
+        const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        const out = []; let n;
+        while ((n = w.nextNode())) { const t = n.textContent.trim(); if (t) out.push(t); }
+        return {
+          texts: out, dates: Array.from(box.querySelectorAll('time')).map((t) => t.textContent), open: box.querySelector('details').open,
+          title: document.querySelector('#works-title').textContent,
+          tl: Array.from(document.querySelectorAll('.timeline__link[href^="#magazine-"]')).map((a) => a.textContent + '|' + a.getAttribute('aria-label')),
+        };
+      });
+      await page.keyboard.press('Tab');
+      await page.evaluate(() => document.querySelector('#magazines summary').focus());
+      const ring = await page.evaluate(() => { const s = document.querySelector('#magazines summary'); const cs = getComputedStyle(s); return { focused: document.activeElement === s, visible: s.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, h: Math.round(s.getBoundingClientRect().height) }; });
+      ok(`magazines: the summary takes keyboard focus with a visible ring and is at least 44px tall @${width}`, ring.focused && ring.visible && ring.style !== 'none' && parseFloat(ring.width) >= 2 && ring.h >= 44, JSON.stringify(ring));
+      await page.keyboard.press('Enter');
+      const ja = await snap();
+      ok(`magazines: Enter opens the NiziU list @${width}`, ja.open && await page.evaluate(() => { const r = document.querySelector('.mag-row'); return typeof r.checkVisibility === 'function' ? r.checkVisibility() : r.getBoundingClientRect().height > 0; }));
+      await page.evaluate(() => document.querySelector('.lang-switch__btn[data-lang="zh"]').click());
+      await page.waitForTimeout(200);
+      const zh = await snap();
+      // 兩種語言相同的只有雜誌名與拉丁字的來源名（沒有假名，也沒有「年月日号」）；日文的雜誌名（data.js 標了 nameLang）照原文顯示
+      const jaNames = await page.evaluate(() => window.SITE_DATA.magazines.filter((x) => x.nameLang === 'ja').map((x) => x.name));
+      const sameAllowed = (t) => jaNames.includes(t) || (!/[ぁ-んァ-ヶ]/.test(t) && !/[年月日号]/.test(t));
+      const unchanged = zh.texts.filter((t, i) => ja.texts[i] === t && !sameAllowed(t));
+      const kana = await page.evaluate((jaNames) => {
+        const box = document.querySelector('#magazines');
+        const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        const out = []; let n;
+        while ((n = w.nextNode())) { const t = jaNames.reduce((acc, name) => acc.split(name).join(''), n.textContent); if (/[ぁ-んァ-ヶ]/.test(t) && !n.parentElement.closest('[lang="ja"]')) out.push(n.textContent.trim()); }
+        return out;
+      }, jaNames);
+      ok(`magazines: switching to Chinese changes every text in the block, date format included @${width}`,
+        zh.texts.length === ja.texts.length && unchanged.length === 0 && kana.length === 0
+        && zh.dates.length === 17 && zh.dates.every((d) => /^\d{4} 年 \d{1,2} 月 \d{1,2} 日$/.test(d)) && ja.dates.every((d) => /^\d{4}年\d{1,2}月\d{1,2}日$/.test(d))
+        && zh.title !== ja.title && zh.tl.length === 3 && zh.tl.every((t, i) => t !== ja.tl[i]),
+        JSON.stringify({ unchanged: unchanged.slice(0, 5), kana: kana.slice(0, 5), n: [ja.texts.length, zh.texts.length] }));
+      ok(`magazines: the list stays open when the language changes @${width}`, zh.open);
+      const jaName = await page.evaluate(() => document.querySelector('#magazine-nikkei-ent-2021-01 .mag__name').getAttribute('lang'));
+      ok(`magazines: a Japanese magazine name is marked lang="ja" in the Chinese version @${width}`, jaName === 'ja', String(jaName));
+      await page.evaluate(() => document.querySelector('.lang-switch__btn[data-lang="ja"]').click());
+      await page.waitForTimeout(200);
+      const back = await snap();
+      ok(`magazines: switching back restores the Japanese text @${width}`, JSON.stringify(back.texts) === JSON.stringify(ja.texts));
+      await page.evaluate(() => document.querySelector('#magazines summary').focus());
+      await page.keyboard.press('Enter');
+      ok(`magazines: Enter closes the list again @${width}`, await page.evaluate(() => !document.querySelector('#magazines details').open));
+
+      // 年表的連結：跳到那一筆雜誌，不被固定的頁首蓋住，焦點移過去而且不畫焦點框
+      const link = page.locator('.timeline__link[href="#magazine-nylon-2022-01-se"]');
+      await link.scrollIntoViewIfNeeded();
+      await link.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(1200);
+      const jump = await page.evaluate(() => {
+        const target = document.getElementById(location.hash.slice(1));
+        if (!target) { return { hash: location.hash }; }
+        const b = target.getBoundingClientRect();
+        const fixed = Array.from(document.querySelectorAll('.site-header, .site-nav')).filter((n) => { const p = getComputedStyle(n).position; return p === 'fixed' || p === 'sticky'; });
+        const covered = Math.max(0, ...fixed.map((n) => n.getBoundingClientRect().bottom));
+        return { hash: location.hash, top: Math.round(b.top), covered: Math.round(covered), vh: window.innerHeight, active: document.activeElement === target, outline: getComputedStyle(target).outlineStyle };
+      });
+      ok(`timeline link: jumps to the magazine entry, below the fixed header, focus moves there without a ring @${width}`, jump.hash === '#magazine-nylon-2022-01-se' && jump.top >= jump.covered - 1 && jump.top < jump.vh * 0.6 && jump.active && jump.outline === 'none', JSON.stringify(jump));
+      await context.close();
+
+      // 網址直接指到收合的一覧裡的某一筆：一覧會展開，那一筆看得見
+      const second = await newPage(browser, { width, height: width < 700 ? 812 : 900 });
+      await second.page.goto(baseUrl + '#magazine-cut-2025-03', { waitUntil: 'load' });
+      await settle(second.page);
+      await second.page.waitForTimeout(800);
+      const deep = await second.page.evaluate(() => { const t = document.getElementById('magazine-cut-2025-03'); const b = t.getBoundingClientRect(); return { open: document.querySelector('#magazines details').open, h: Math.round(b.height), top: Math.round(b.top), vh: window.innerHeight }; });
+      ok(`magazines: a link straight to an entry in the collapsed list opens the list and shows the entry @${width}`, deep.open && deep.h > 0 && deep.top >= 0 && deep.top < deep.vh, JSON.stringify(deep));
+      await second.page.evaluate(() => { document.querySelector('#magazines details').open = false; location.hash = '#magazine-aera-2020-12-07'; });
+      await second.page.waitForTimeout(1200);
+      const later = await second.page.evaluate(() => { const t = document.getElementById('magazine-aera-2020-12-07'); const b = t.getBoundingClientRect(); return { open: document.querySelector('#magazines details').open, h: Math.round(b.height), top: Math.round(b.top), vh: window.innerHeight }; });
+      ok(`magazines: the same works when the hash changes later @${width}`, later.open && later.h > 0 && later.top >= 0 && later.top < later.vh, JSON.stringify(later));
+      ok(`magazines: deep links raise no console errors @${width}`, second.page.__errors.length === 0, JSON.stringify(second.page.__errors.slice(0, 3)));
+      await second.context.close();
+    }
+    for (const width of [375, 1280]) {
+      // 深色模式：文字與線用深色的那一組顏色，對比足夠；axe 在整個 #works（雜誌一覧展開）裡沒有任何等級的問題
+      const colors = {};
+      for (const scheme of ['light', 'dark']) {
+        const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900, colorScheme: scheme, bypassCSP: true });
+        await page.goto(baseUrl, { waitUntil: 'load' });
+        await settle(page);
+        await page.evaluate(() => { document.querySelector('#magazines details').open = true; });
+        colors[scheme] = await page.evaluate(() => {
+          const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
+          const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+          const bg = getComputedStyle(document.body).backgroundColor;
+          const col = (sel) => getComputedStyle(document.querySelector(sel)).color;
+          const sels = ['.mag-group__title', '.mag__name', '.mag__issue', '.mag__form', '.mag__date', '#magazines .entry__text', '#magazines .entry__links a', '.mag-more__summary', '.mag-more__note', '.mag-row__date', '.mag-row__title', '.mag-row__form', '.mag-row__text'];
+          return { bg, title: col('.mag__name'), line: getComputedStyle(document.querySelector('.mag-list')).borderTopColor, low: sels.map((s) => [s, Math.round(ratio(col(s), bg) * 10) / 10]).filter((x) => x[1] < 4.5) };
+        });
+        ok(`magazines: every text has at least 4.5:1 contrast (${scheme} @${width})`, colors[scheme].low.length === 0, JSON.stringify(colors[scheme].low));
+        if (axeSource) {
+          await page.evaluate(axeSource);
+          const res = await page.evaluate(async () => { const r = await window.axe.run(document.querySelector('#works'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } }); return r.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, target: v.nodes[0] && v.nodes[0].target })); });
+          report.info[`axe_magazines_${scheme}_${width}`] = res;
+          ok(`axe on the works section with the magazine list open: no violations of any impact (${scheme} @${width})`, res.length === 0, JSON.stringify(res));
+        }
+        await page.locator('#magazines').scrollIntoViewIfNeeded();
+        await page.locator('#magazines').screenshot({ path: path.join(outDir, `magazines-open-${scheme}-${width}.png`) });
+        await context.close();
+      }
+      ok(`magazines: dark mode uses its own colours for background, text and rules @${width}`, colors.light.bg !== colors.dark.bg && colors.light.title !== colors.dark.title && colors.light.line !== colors.dark.line, JSON.stringify(colors));
+    }
+    {
+      // 沒有 JavaScript：和其他區塊一樣整區不顯示（nojs.css），只留提示、字標與主視覺照片
+      const context = await browser.newContext({ viewport: { width: 375, height: 812 }, javaScriptEnabled: false });
+      const page = await context.newPage();
+      await page.goto(baseUrl, { waitUntil: 'load' });
+      const shown = await page.locator('#magazines').isVisible();
+      ok('magazines: hidden with the rest of the sections when JavaScript is off', shown === false, String(shown));
+      await context.close();
     }
   } catch (e) {
     report.fail.push('runner crashed: ' + (e.stack || e.message));

@@ -383,7 +383,8 @@
       li.appendChild(el('h3', 'timeline__title', t(item.title)));
       var note = t(item.note);
       var work = item.link ? workById(item.link) : null;
-      if (note || work) {
+      var mag = item.magazine ? magazineById(item.magazine) : null;
+      if (note || work || mag) {
         var p = el('p', 'timeline__note', note);
         if (work) {
           // 連到「作品」區的那一首歌；兩筆年表的連結文字相同，用 aria-label 補上歌名
@@ -392,6 +393,14 @@
           a.setAttribute('aria-label', ui('timelineWorkLink') + '：' + t(work.title));
           if (note) { p.appendChild(doc.createTextNode(' ')); }   // 空格：連結接在同一行時留一點距離，換到下一行時會自動消失
           p.appendChild(a);
+        }
+        if (mag) {
+          // 連到「雜誌介紹」的那一筆；連結文字每筆相同，用 aria-label 補上雜誌名與期別
+          var m = el('a', 'timeline__link', ui('timelineMagazineLink'));
+          m.href = '#magazine-' + mag.id;
+          m.setAttribute('aria-label', ui('timelineMagazineLink') + '：' + magazineLabel(mag));
+          if (note || work) { p.appendChild(doc.createTextNode(' ')); }
+          p.appendChild(m);
         }
         li.appendChild(p);
       }
@@ -402,7 +411,7 @@
     }));
   }
 
-  /* ---------- 作品與訪談 ---------- */
+  /* ---------- 作品、雜誌與訪談 ---------- */
   function workById(id) {
     return (DATA.works || []).filter(function (work) { return work.id === id; })[0] || null;
   }
@@ -443,6 +452,121 @@
       var links = (item.sources || []).map(function (id) { return sourceLink(id); });
       list.appendChild(buildEntry(t(item.title), [], [t(item.text), t(item.more)], links));
     });
+  }
+
+  /* ---------- 雜誌介紹（data.js 的 magazines） ----------
+     照分類排成三段：個人封面、與其他成員（每一筆完整呈現，和作品同一種條目）、NiziU 團體（緊湊的一覧，預設收合）。
+     只有文字與官方頁面的連結；每一段裡由新到舊。年表的連結會跳到某一筆（#magazine-代號）。 */
+  var MAGAZINE_GROUPS = [
+    { id: 'solo', title: 'magazineGroupSolo' },
+    { id: 'members', title: 'magazineGroupMembers' },
+    { id: 'group', title: 'magazineGroupGroup', index: true }   // index：緊湊的一覧，收在 <details> 裡
+  ];
+  function magazineById(id) {
+    return (DATA.magazines || []).filter(function (mag) { return mag.id === id; })[0] || null;
+  }
+  /** 「NAILEX 2026年6月号 SPECIAL EDITION」：連結與年表的無障礙名稱用 */
+  function magazineLabel(mag) { return mag.name + ' ' + t(mag.issue); }
+
+  /** 雜誌名（粗）＋期別（一般字重）放進 node。中文版裡的日文雜誌名標上 lang，發音與字型才會對 */
+  function fillMagazineTitle(node, mag) {
+    var name = el('span', 'mag__name', mag.name);
+    if (mag.nameLang && HTML_LANG[mag.nameLang] && mag.nameLang !== state.lang) { name.setAttribute('lang', HTML_LANG[mag.nameLang]); }
+    node.appendChild(name);
+    node.appendChild(doc.createTextNode(' '));
+    node.appendChild(el('span', 'mag__issue', t(mag.issue)));
+    return node;
+  }
+  /** 「2026年4月23日 発売」：日期放在 <time>，前後的字來自 template 的 {date} 兩側（template 是 null 時只有日期） */
+  function fillMagazineDate(node, mag, template) {
+    var parts = template ? String(template).split('{date}') : ['', ''];
+    if (parts[0]) { node.appendChild(doc.createTextNode(parts[0])); }
+    var time = el('time', null, formatDate(mag.date));
+    time.setAttribute('datetime', mag.date);
+    node.appendChild(time);
+    if (parts.length > 1 && parts[1]) { node.appendChild(doc.createTextNode(parts[1])); }
+    return node;
+  }
+  function magazineLinks(mag) {
+    var row = el('p', 'entry__links');
+    var label = magazineLabel(mag);
+    [mag.official].concat(mag.sources || []).forEach(function (id) {
+      var link = sourceLink(id, label);
+      if (link) { row.appendChild(link); }
+    });
+    return row;
+  }
+  /** 完整的一筆（個人封面、與其他成員）：標題（h5）、登場形式、發售日、介紹、連結列 */
+  function buildMagazineEntry(mag) {
+    var item = el('li', 'entry mag');
+    item.id = 'magazine-' + mag.id;
+    item.tabIndex = -1;   // 年表的連結跳過來時接收焦點（和作品的條目相同）
+    item.appendChild(fillMagazineTitle(el('h5', 'entry__title mag__title'), mag));
+    item.appendChild(el('p', 'entry__meta mag__form', t(mag.form)));
+    item.appendChild(fillMagazineDate(el('p', 'entry__meta mag__date'), mag, t(mag.dateLabel) || ui('magazineReleased')));
+    item.appendChild(el('p', 'entry__text', t(mag.text)));
+    item.appendChild(magazineLinks(mag));
+    return item;
+  }
+  /** 一覧裡的一列（NiziU 團體）：左邊日期，右邊雜誌名與期別、登場形式、一句介紹、連結。
+      日期是發售日（一覧上方寫明）；不是「發售」的那一筆（免費雜誌）才在日期後面寫出來 */
+  function buildMagazineRow(mag) {
+    var item = el('li', 'mag-row');
+    item.id = 'magazine-' + mag.id;
+    item.tabIndex = -1;
+    item.appendChild(fillMagazineDate(el('p', 'mag-row__date'), mag, mag.dateLabel ? t(mag.dateLabel) : null));
+    var body = el('div', 'mag-row__body');
+    body.appendChild(fillMagazineTitle(el('p', 'mag-row__title'), mag));
+    body.appendChild(el('p', 'mag-row__form', t(mag.form)));
+    body.appendChild(el('p', 'mag-row__text', t(mag.text)));
+    body.appendChild(magazineLinks(mag));
+    item.appendChild(body);
+    return item;
+  }
+
+  function renderMagazines() {
+    var box = qs('#magazines'), wrap = qs('#magazines-list');
+    if (!box || !wrap) { return; }
+    var all = DATA.magazines || [];
+    var prev = qs('details', wrap);
+    var wasOpen = !!(prev && prev.open);   // 切換語言時維持展開／收合
+    clear(wrap);
+    box.hidden = !all.length;
+    MAGAZINE_GROUPS.forEach(function (group) {
+      var items = all.filter(function (mag) { return mag.group === group.id; })
+        .sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });   // 由新到舊
+      if (!items.length) { return; }
+      var section = el('div', 'mag-group');
+      var title = el('h4', 'mag-group__title', ui(group.title));
+      title.id = 'magazines-' + group.id;
+      section.appendChild(title);
+      var list = el('ul', group.index ? 'mag-index' : 'entries mag-list');
+      list.setAttribute('role', 'list');
+      list.setAttribute('aria-labelledby', title.id);
+      items.forEach(function (mag) { list.appendChild(group.index ? buildMagazineRow(mag) : buildMagazineEntry(mag)); });
+      if (group.index) {
+        var more = el('details', 'mag-more');
+        more.open = wasOpen;
+        more.appendChild(el('summary', 'mag-more__summary', fill(ui('magazinesGroupSummary'), { count: items.length })));
+        more.appendChild(el('p', 'mag-more__note', ui('magazinesGroupNote')));
+        more.appendChild(list);
+        section.appendChild(more);
+      } else {
+        section.appendChild(list);
+      }
+      wrap.appendChild(section);
+    });
+  }
+
+  /** 網址是 #magazine-代號、而那一筆在收合的一覧裡：先展開，再捲過去並把焦點移到那一筆 */
+  function revealMagazineTarget() {
+    var m = /^#(magazine-[a-z0-9-]+)$/.exec(window.location.hash);
+    var target = m ? doc.getElementById(m[1]) : null;
+    var more = target && typeof target.closest === 'function' ? target.closest('details') : null;
+    if (!more || more.open) { return; }
+    more.open = true;
+    target.scrollIntoView();
+    try { target.focus({ preventScroll: true }); } catch (e) { /* 舊瀏覽器 */ }
   }
 
   /* ---------- 相簿：兩組照片（活動照片、視訊回憶），各自有格子與日期說明，燈箱在組內循環 ---------- */
@@ -855,6 +979,7 @@
     renderBirthdayText();
     renderTimeline();
     renderWorks();
+    renderMagazines();
     renderInterviews();
     renderGalleryText();
     if (state.photoIndex >= 0) { showPhoto(state.photoGroup, state.photoIndex); }
@@ -974,8 +1099,10 @@
     setupShare();
     setupNavHighlight();
     renderAll();
+    revealMagazineTarget();
     startClock();
     window.addEventListener('hashchange', function () {
+      revealMagazineTarget();
       var preview = wantsBirthdayPreview();
       if (preview !== state.birthdayPreview) { state.birthdayPreview = preview; tick(); }
     });
