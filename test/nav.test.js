@@ -150,11 +150,10 @@ test('樣式：導覽與選單的新規則不寫進私密區共用的規則（�
   assert.match(css, /animation: site-menu-in 0\.1[0-5]?s/, '展開只有一個 150ms 以內的淡入');
 });
 
-test('沒有 JavaScript 時：nojs.css 不再把導覽藏起來，只收掉不能用的選單鈕', () => {
+test('沒有 JavaScript 時：導覽與選單鈕都不顯示（導覽連過去的區塊要靠 JavaScript 才有內容）', () => {
   const css = read('nojs.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const hidden = (css.match(/([^{}]+)\{\s*display:\s*none;?\s*\}/g) || []).join('\n');
-  assert.doesNotMatch(hidden, /\.site-nav\b(?!_)/, '.site-nav 不可以是 display: none');
-  assert.match(hidden, /\.site-menu__toggle/);
+  assert.match(hidden, /\.site-nav\b(?!_)/, '.site-nav 要是 display: none（選單鈕在它裡面，會一起收掉）');
   for (const file of ['index.html', 'games.html']) {
     assert.match(read(file), /<noscript><link rel="stylesheet" href="nojs\.css"><\/noscript>/, file);
   }

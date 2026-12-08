@@ -513,7 +513,7 @@ async function switchLang(page, lang) {
       await page.route('**/data.js', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: 'window.SITE_DATA = { broken: ,' }));
       await page.goto(baseUrl, { waitUntil: 'load' });
       await page.waitForTimeout(800);
-      const r = await page.evaluate(() => { const vis = (sel) => Array.from(document.querySelectorAll(sel)).some(el => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }); return { nojs: !!document.querySelector('link[href="nojs.css"]'), pills: Array.from(document.querySelectorAll('.site-nav__list a')).some(a => a.getBoundingClientRect().width > 0 && !a.textContent.trim()), tiles: vis('.countdown__tile'), sections: vis('.section'), heroW: Math.round(document.querySelector('.hero__img').getBoundingClientRect().width) }; });
+      const r = await page.evaluate(() => { const vis = (sel) => Array.from(document.querySelectorAll(sel)).some(el => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; }); return { nojs: !!document.querySelector('link[href="nojs.css"]'), pills: vis('.site-nav__list a'), tiles: vis('.countdown__tile'), sections: vis('.section'), heroW: Math.round(document.querySelector('.hero__img').getBoundingClientRect().width) }; });
       ok('broken data.js falls back to the no-JS layout (no empty skeleton)', r.nojs && !r.pills && !r.tiles && !r.sections && r.heroW >= 200, JSON.stringify(r));
       const csp = await page.evaluate(() => window.__cspViolations);
       ok('broken data.js fallback causes no CSP violations', csp.length === 0, JSON.stringify(csp));
@@ -611,7 +611,6 @@ async function switchLang(page, lang) {
     }
 
     // ---------- JavaScript disabled: only the notice, the brand mark and the hero photo remain ----------
-    // 2026-12-08：導覽現在在沒有 JavaScript 時也直接顯示（HTML 裡有日文文字）；navPills 改成「有沒有空的導覽項目」。導覽本身的檢查在 qa-nav.js
     for (const width of [375, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: width < 700 ? 812 : 900 }, deviceScaleFactor: scale, javaScriptEnabled: false, locale: 'ja-JP' });
       const page = await context.newPage();
@@ -626,7 +625,7 @@ async function switchLang(page, lang) {
           noticeFont: parseFloat(getComputedStyle(document.querySelector('.noscript')).fontSize),
           mark: vis(document.querySelector('.brand__mark')),
           heroW: Math.round((document.querySelector('.hero__img') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width),
-          navPills: Array.from(document.querySelectorAll('.site-nav__list a')).some((a) => vis(a) && !a.textContent.trim()), langBtns: anyVisible('.lang-switch__btn'), tiles: anyVisible('.countdown__tile'),
+          navPills: anyVisible('.site-nav__list a'), langBtns: anyVisible('.lang-switch__btn'), tiles: anyVisible('.countdown__tile'),
           sections: anyVisible('.section'), cta: anyVisible('.hero__cta'), footer: anyVisible('.site-footer p'),
           docH: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth,
         };
@@ -1157,7 +1156,8 @@ async function switchLang(page, lang) {
         ok(`official links: site and Instagram, handle outside the underlined link, account source noted ${tag}`, c.links.join() === c.linksExpected.join() && c.links.length >= 2 && /^@/.test(c.handle) && /SPUR/.test(c.linksNote) && c.noteLink, JSON.stringify({ links: c.links, handle: c.handle, note: c.linksNote }));
         ok(`external links: https, new tab, rel="noopener noreferrer", screen-reader hint ${tag}`, c.ext.length >= 20 && c.ext.length === c.blank && c.ext.every((a) => /^https:\/\//.test(a.href) && a.target === '_blank' && /\bnoopener\b/.test(a.rel) && /\bnoreferrer\b/.test(a.rel) && a.hint.length > 3), JSON.stringify(c.ext.filter((a) => !(a.target === '_blank' && /\bnoopener\b/.test(a.rel) && /\bnoreferrer\b/.test(a.rel))).slice(0, 3)) + ` (${c.ext.length} external, ${c.blank} target=_blank)`);
         ok(`no missing strings in the new blocks ${tag}`, c.emptyUi.length === 0 && c.emptyNew === 0, JSON.stringify({ ui: c.emptyUi, empty: c.emptyNew }));
-        ok(`heading levels: h2 > h3 > h4 (> h5 for magazine entries) in profile and works ${tag}`, c.headings === 'H2 H3 H2 H3 H4 H4 H3 H4 H5 H5 H4 H5 H4 H3 H4 H4', c.headings);
+        // 不寫死整串標題（新增一筆雜誌或作品就會變）：檢查的是「從 h2 開始、往下不跳級、最深到 h5」
+        ok(`heading levels: start at h2, never skip a level, h5 at the deepest (magazine entries) in profile and works ${tag}`, (() => { const lv = c.headings.split(' ').map((h) => Number(h.slice(1))); return lv.length >= 8 && lv[0] === 2 && lv.every((n, i) => n >= 2 && n <= 5 && (i === 0 || n <= lv[i - 1] + 1)) && lv.indexOf(5) !== -1; })(), c.headings);
         ok(`nav: eight items${width >= 1100 ? ' on one row' : ''} ${tag}`, c.navLinks === 8 && (width < 1100 || c.navTops === 1), JSON.stringify({ links: c.navLinks, rows: c.navTops }));   // 2026-12-08：七項 → 八項（加了「ゲーム」）；細節在 qa-nav.js
 
         // 展開兩個出處清單之後：沒有橫向捲動，連結與文字都在畫面內
@@ -1398,7 +1398,7 @@ async function switchLang(page, lang) {
       }
     }
     for (const width of [375, 1280]) {
-      // 切換語言：整個小節的文字都換（含日期格式），展開的一覧維持展開；鍵盤：摘要列可以用 Enter 展開、有焦點框
+      // 切換語言：整個小節的文字都換（含日期格式），展開的一覽維持展開；鍵盤：摘要列可以用 Enter 展開、有焦點框
       const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900 });
       await page.goto(baseUrl, { waitUntil: 'load' });
       await settle(page);
@@ -1471,7 +1471,7 @@ async function switchLang(page, lang) {
       ok(`timeline link: after the jump, the next Tab lands on that entry's first link @${width}`, tabbed.first && tabbed.visible, JSON.stringify(tabbed));
       await context.close();
 
-      // 網址直接指到收合的一覧裡的某一筆：一覧會展開，那一筆看得見
+      // 網址直接指到收合的一覽裡的某一筆：一覽會展開，那一筆看得見
       const second = await newPage(browser, { width, height: width < 700 ? 812 : 900 });
       await second.page.goto(baseUrl + '#magazine-cut-2025-03', { waitUntil: 'load' });
       await settle(second.page);
@@ -1489,7 +1489,7 @@ async function switchLang(page, lang) {
       await second.context.close();
     }
     for (const width of [375, 1280]) {
-      // 深色模式：文字與線用深色的那一組顏色，對比足夠；axe 在整個 #works（雜誌一覧展開）裡沒有任何等級的問題
+      // 深色模式：文字與線用深色的那一組顏色，對比足夠；axe 在整個 #works（雜誌一覽展開）裡沒有任何等級的問題
       const colors = {};
       for (const scheme of ['light', 'dark']) {
         const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900, colorScheme: scheme, bypassCSP: true });
@@ -1513,7 +1513,7 @@ async function switchLang(page, lang) {
         }
         await page.locator('#magazines').scrollIntoViewIfNeeded();
         await page.locator('#magazines').screenshot({ path: path.join(outDir, `magazines-open-${scheme}-${width}.png`) });
-        // 中文介面再跑一次（一覧維持展開）：語言標記（lang）與對比在中文版也要成立
+        // 中文介面再跑一次（一覽維持展開）：語言標記（lang）與對比在中文版也要成立
         if (axeSource) {
           await page.evaluate(() => document.querySelector('.lang-switch__btn[data-lang="zh"]').click());
           await page.waitForFunction(() => document.documentElement.lang === 'zh-Hant');

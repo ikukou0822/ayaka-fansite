@@ -206,16 +206,16 @@ async function runAxe(env, page, name) {
   env.ok(`axe: no violations of any impact (${name})`, res.length === 0, JSON.stringify(res));
 }
 
-/** 沒有 JavaScript：導覽直接看得到（八項、有文字），選單鈕收掉 */
+/** 沒有 JavaScript：導覽與選單鈕都不顯示。各區塊的內容要靠 JavaScript 填入，留著連結點了也沒有東西（和加上選單之前的作法相同） */
 async function checkNoJs(env, url, where) {
   for (const width of [320, 375, 768, 1280]) {
     const { context, page } = await open(env, url, { width, javaScriptEnabled: false });
     await page.waitForTimeout(300);
     const s = await headerState(page);
     const shown = visibleLinks(s);
-    env.ok(`nav: without JavaScript the eight items are visible with their Japanese text and the menu button is gone ${where} @${width}`,
-      shown.length === 8 && shown.every((l, i) => l.text === UI[ITEMS[i][0]].ja && l.oneLine && l.box.r <= s.iw) && !s.toggle.visible && s.sw <= s.iw,
-      JSON.stringify({ shown: shown.length, toggle: s.toggle.visible, sw: s.sw, iw: s.iw, texts: shown.map((l) => l.text) }));
+    env.ok(`nav: without JavaScript neither the navigation nor the menu button is shown ${where} @${width}`,
+      shown.length === 0 && !s.toggle.visible && s.sw <= s.iw,
+      JSON.stringify({ shown: shown.length, toggle: s.toggle.visible, sw: s.sw, iw: s.iw }));
     if (width === 375 || width === 1280) await page.screenshot({ path: path.join(env.outDir, `nav-nojs-${where}-${width}.png`) });
     await context.close();
   }

@@ -340,7 +340,7 @@ test('雜誌：內容規則——介紹文不含網址或圖片、不寫成本�
   assert.equal(chfiles.issue.zh, '1 月號');
   assert.equal(chfiles.dateOnly, true, 'ch FILES 是免費刊物，沒有「發售」：只顯示日期');
   assert.deepEqual(DATA.magazines.filter((mag) => mag.dateOnly).map((mag) => mag.id), ['chfiles-2021-12']);
-  // 一覧上方的說明只講排序（有一筆不是發售日，不能說「日期是發售日」）
+  // 一覽上方的說明只講排序（有一筆不是發售日，不能說「日期是發售日」）
   for (const lang of ['ja', 'zh']) { assert.doesNotMatch(DATA.ui.magazinesGroupNote[lang], /発売|發售|配布|發放/, `ui.magazinesGroupNote.${lang}`); }
   assert.deepEqual(DATA.ui.magazinesGroupNote, { ja: '新しい順に並べています。', zh: '由新到舊排列。' });
   // app.js：dateOnly 的那一筆不加「発売」；舊的 dateLabel 作法已經拿掉

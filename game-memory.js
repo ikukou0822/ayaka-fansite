@@ -98,10 +98,12 @@
 
     /* ---------- 照片 ----------
        每張牌有自己的 <picture>（WebP 加 JPEG 備用，和首頁相簿同樣的作法），建立後就開始載入，但不放進頁面；
-       載入失敗時記下來，出現「重新載入」。 */
+       載入失敗時記下來，出現「重新載入」。
+       重試時不放 WebP 的 <source>，直接用 JPEG：瀏覽器支援 WebP 時，WebP 那個檔載不到並不會自己退回 JPEG，
+       再建一個一樣的 <picture> 只會再失敗一次。 */
     function buildPicture(card, photo, retrying) {
       var picture = el('picture');
-      if (DATA.site.webp) {
+      if (DATA.site.webp && !retrying) {
         var stem = String(photo.src).replace(/\.jpe?g$/i, '');
         var source = el('source');
         source.setAttribute('type', 'image/webp');
@@ -292,10 +294,12 @@
         btn.addEventListener('click', function () { onFlip(index); });
         cell.appendChild(btn);
         board.appendChild(cell);
-        var card = { btn: btn, face: face, fallback: fallback, picture: null, img: null, failed: false, hideTimer: null, bloom: 0 };
-        buildPicture(card, photos[game.cards[index].id]);
-        return card;
+        return { btn: btn, face: face, fallback: fallback, picture: null, img: null, failed: false, hideTimer: null, bloom: 0 };
       });
+      // 照片依「照片清單的順序」開始載入，不是依牌的位置：否則網路請求的先後會透露每張照片第一次出現在哪裡
+      cards.map(function (unused, index) { return index; })
+        .sort(function (a, b) { return (game.cards[a].id - game.cards[b].id) || (a - b); })
+        .forEach(function (index) { buildPicture(cards[index], photos[game.cards[index].id]); });
       cards.forEach(function (card, index) { labelCard(index); });
       renderStatus();
       refreshError();

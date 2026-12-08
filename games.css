@@ -423,6 +423,17 @@
   .memory-board { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: none; margin-top: var(--space-3); }
 }
 
+/* 手機橫向（視窗很矮）：六欄兩排，並依視窗高度限制牌的大小，讓整副牌（兩排加間距）放得進一個畫面。
+   牌寬＝（視窗高 − 間距 − 16px）× 0.4，六張加五個間距就是下面的 max-width；視窗夠窄時仍然由寬度決定（牌會更小）。
+   640px 以上才這樣排：再窄的話六欄的牌會小於 88px。svh 是「網址列展開時」的高度，不支援的瀏覽器用前一行的 vh。 */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 640px) {
+  .memory-board {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    max-width: calc((100vh - var(--g-gap) - 16px) * 2.4 + var(--g-gap) * 5);
+    max-width: calc((100svh - var(--g-gap) - 16px) * 2.4 + var(--g-gap) * 5);
+  }
+}
+
 /* ---------- 減少動態效果 ----------
    styles.css 已經把所有 transition／animation 關掉；這裡再寫明一次遊戲自己的部分：
    牌不做翻轉動畫（直接換面），花不跳。錯配時停留的時間不變（那是用來看照片的，不是動畫）。 */

@@ -193,6 +193,11 @@ function watchFlips(page) {
     window.__readFlips = () => { eat(mo.takeRecords()); return window.__flipCount; };
   });
 }
+/** 每個大段落各自攔下例外：一段出錯（例如等某個狀態逾時）只記一條失敗，後面的段落照常執行，
+    不會整支只剩一行「runner crashed」。出錯那一段開著的分頁留到最後由 browser.close() 一起關掉 */
+async function section(title, fn) {
+  try { await fn(); } catch (e) { report.fail.push(`section crashed — ${title}: ${(e && (e.stack || e.message)) || e}`); }
+}
 async function shot(page, name) {
   const file = path.join(outDir, name + '.png');
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -214,6 +219,7 @@ async function runAxe(page, name) {
   const browser = await chromium.launch(process.env.QA_CHROME_PATH ? { executablePath: process.env.QA_CHROME_PATH } : {});
   try {
     // ---------- 1. 各種寬度、兩種語言：版面 ----------
+    await section('1. 各種寬度、兩種語言：版面', async () => {
     for (const width of [320, 375, 390, 768, 1280, 1440]) {
       const { context, page } = await openGames(browser, { width });
       for (const lang of ['ja', 'zh']) {
@@ -287,8 +293,41 @@ async function runAxe(page, name) {
       ok(`no console errors or warnings @${width}`, page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
+
+    // ---------- 1b. 手機橫向（視窗很矮）：六欄兩排，整副牌放得進一個畫面 ----------
+    await section('1b. 手機橫向（視窗很矮）：六欄兩排，整副牌放得進一個畫面', async () => {
+    if (PAIRS <= 6) {
+      for (const [width, height] of [[844, 390], [667, 375], [932, 430]]) {
+        const { context, page } = await openGames(browser, { width, height });
+        const m = await page.evaluate(() => {
+          const rects = Array.from(document.querySelectorAll('.memory-card')).map((c) => c.getBoundingClientRect());
+          const board = document.querySelector('.memory-board').getBoundingClientRect();
+          return {
+            sw: document.documentElement.scrollWidth, iw: window.innerWidth, vh: window.innerHeight,
+            cols: new Set(rects.map((r) => Math.round(r.left))).size, rows: new Set(rects.map((r) => Math.round(r.top))).size,
+            boardH: Math.round(board.height), minW: Math.round(Math.min(...rects.map((r) => r.width))), minH: Math.round(Math.min(...rects.map((r) => r.height))),
+            ratio: rects.map((r) => r.width / r.height),
+          };
+        });
+        ok(`landscape phone ${width}×${height}: no horizontal overflow`, m.sw <= m.iw, JSON.stringify({ sw: m.sw, iw: m.iw }));
+        ok(`landscape phone ${width}×${height}: 6 columns × ${Math.ceil(CARDS / 6)} rows`, m.cols === 6 && m.rows === Math.ceil(CARDS / 6), `${m.cols}×${m.rows}`);
+        ok(`landscape phone ${width}×${height}: the whole board fits in one screen`, m.boardH <= m.vh, JSON.stringify({ boardH: m.boardH, vh: m.vh }));
+        ok(`landscape phone ${width}×${height}: cards stay large enough to tap (>= 88×110) and keep the 4:5 shape`, m.minW >= 88 && m.minH >= 110 && m.ratio.every((r) => Math.abs(r - 0.8) < 0.01), `${m.minW}×${m.minH}`);
+        // 方向鍵依實際的欄數移動
+        await page.focus('.memory-board__cell:nth-child(1) .memory-card');
+        await page.keyboard.press('ArrowDown');
+        const down = await page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).indexOf(document.activeElement));
+        ok(`landscape phone ${width}×${height}: ArrowDown moves one row (6 cards) down`, down === 6, String(down));
+        if (width === 844) { await page.evaluate(() => document.querySelector('.memory-status').scrollIntoView({ block: 'start' })); await shot(page, 'landscape-844x390'); }
+        report.info[`landscape ${width}×${height}`] = { card: `${m.minW}×${m.minH}`, boardH: m.boardH };
+        await context.close();
+      }
+    }
+    });
 
     // ---------- 2. 安全設定、網路請求、沒有答案的線索 ----------
+    await section('2. 安全設定、網路請求、沒有答案的線索', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375 });
       const sec = await page.evaluate(() => ({
@@ -303,6 +342,12 @@ async function runAxe(page, name) {
         storage: (() => { try { return Object.keys(localStorage); } catch (e) { return ['ERR']; } })(),
         cookies: document.cookie,
       }));
+      // 照片的請求順序＝照片清單的順序（和洗牌無關）：看網路請求的人不會因此知道牌的排列
+      {
+        const firstSeen = [];
+        page.__requests.forEach((u) => { const hit = /photos\/ayaka-(\d\d)[-.]/.exec(u); if (hit && firstSeen.indexOf(hit[1]) === -1) { firstSeen.push(hit[1]); } });
+        ok('photo requests are issued in the order of the photo list, not in the order of the cards', JSON.stringify(firstSeen) === JSON.stringify(PHOTO_IDS), JSON.stringify({ requested: firstSeen, list: PHOTO_IDS }));
+      }
       const indexCsp = await (await context.request.get(baseUrl + 'index.html')).text();
       ok('CSP meta is identical to index.html (incl. trusted types)', sec.csp === CSP && indexCsp.includes(`content="${CSP}"`), sec.csp);
       ok('referrer policy is no-referrer', sec.referrer === 'no-referrer', sec.referrer);
@@ -371,8 +416,10 @@ async function runAxe(page, name) {
       ok('the tilt of the flower on the back depends on position only (same after reshuffling)', JSON.stringify(tilts) === JSON.stringify(tilts2), JSON.stringify(tilts2));
       await context.close();
     }
+    });
 
     // ---------- 3. 完整玩完一局（滑鼠）、播報、完成畫面、照片不被裁切 ----------
+    await section('3. 完整玩完一局（滑鼠）、播報、完成畫面、照片不被裁切', async () => {
     for (const width of [375, 1280]) {
       const { context, page } = await openGames(browser, { width });
       const s0 = await statusState(page);
@@ -444,7 +491,8 @@ async function runAxe(page, name) {
           const mm = mark.filter((c) => c.matched); const um = mark.filter((c) => !c.matched);
           ok(`while playing: each matched card has one small bloom in its bottom-right corner in the pair's colour, and no frame (no box-shadow, border or pseudo-element); unmatched cards have none @${width}`, mm.length === pairsNow * 2 && mm.every((c) => c.badges === 1 && c.opacity === '1' && c.inCorner && c.size >= 20 && c.size <= 32 && /^#/.test(c.fill) && !c.frame) && um.every((c) => c.badges === 0 && !c.frame), JSON.stringify(mark.filter((c) => c.matched).slice(0, 2)));
         } else {
-          ok(`while playing: matched-card bloom check skipped — every pair happened to match on the first pass (the finished-state check below still runs) @${width}`, true);
+          // 極少數的洗牌結果會讓每一組都一次配中，這時沒有「進行中」的狀態可以量：記成警告（不算通過），完成後的檢查照常執行
+          report.warn.push(`while playing: matched-card bloom check skipped — every pair happened to match on the first pass @${width}`);
         }
       }
       const more = await finish(page, order, clickFlip);
@@ -487,8 +535,10 @@ async function runAxe(page, name) {
       ok(`no console errors or warnings in a full game @${width}`, page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
 
     // ---------- 4. 錯配：停留約一秒後翻回；等待期間點第三張沒有反應 ----------
+    await section('4. 錯配：停留約一秒後翻回；等待期間點第三張沒有反應', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375 });
       const { a, b } = await makeMismatch(page);
@@ -511,8 +561,10 @@ async function runAxe(page, name) {
       ok('mismatch: play continues normally afterwards', !!again && (await cardsState(page))[third].up);
       await context.close();
     }
+    });
 
     // ---------- 5. 快速連點、重複點同一張 ----------
+    await section('5. 快速連點、重複點同一張', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375 });
       await watchFlips(page);
@@ -569,8 +621,10 @@ async function runAxe(page, name) {
       ok('no console errors or warnings while rapid clicking', page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
 
     // ---------- 6. 遊戲進行中切換語言：只換文字，不重置、不重新洗牌 ----------
+    await section('6. 遊戲進行中切換語言：只換文字，不重置、不重新洗牌', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375 });
       const ex = await explore(page, clickFlip);
@@ -604,7 +658,7 @@ async function runAxe(page, name) {
       const partner = ex.order.findIndex((p, i) => p === ex.order[left] && i !== left);
       await clickFlip(page, partner);
       const afterFlipSt = await statusState(page);
-      ok('the next flip after switching is announced in the new language', afterFlipSt.live.startsWith(CAPTIONS.zh[ex.order[partner]] + '。') && !/[ぁ-ヿ]/.test(afterFlipSt.live), afterFlipSt.live);
+      ok('the next flip after switching is announced in the new language', afterFlipSt.live.indexOf(CAPTIONS.zh[ex.order[partner]] + '。') !== -1 && /^照片：/.test(afterFlipSt.live) && !/[ぁ-ヿ]/.test(afterFlipSt.live), afterFlipSt.live);
       await finish(page, ex.order, clickFlip);
       await page.waitForTimeout(800);
       const endSt = await statusState(page);
@@ -617,8 +671,10 @@ async function runAxe(page, name) {
       ok('the game page opens in the saved language', (await page.evaluate(() => document.documentElement.lang)) === 'zh-Hant' && (await page.title()) === UI.gamesDocTitle.zh);
       await context.close();
     }
+    });
 
     // ---------- 7. 重新開始：清掉計時器、重新洗牌 ----------
+    await section('7. 重新開始：清掉計時器、重新洗牌', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375 });
       const orders = [];
@@ -650,8 +706,10 @@ async function runAxe(page, name) {
       ok('no console errors or warnings across restarts', page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
 
     // ---------- 8. 減少動態效果：不做翻轉動畫，但錯配仍然停留 ----------
+    await section('8. 減少動態效果：不做翻轉動畫，但錯配仍然停留', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375, reducedMotion: 'reduce' });
       const motion = await page.evaluate(() => {
@@ -682,8 +740,10 @@ async function runAxe(page, name) {
       ok('reduced motion: the game completes; blooms and badges do not animate; focus still moves to restart', st.doneShown && anim.bloom === 'none' && anim.badge === 'none' && anim.focus === 'memory-restart', JSON.stringify(anim));
       await context.close();
     }
+    });
 
     // ---------- 9. 深色模式 ----------
+    await section('9. 深色模式', async () => {
     {
       const { context, page } = await openGames(browser, { width: 375, colorScheme: 'dark' });
       const lum = (rgb) => { const m = rgb.match(/\d+(\.\d+)?/g).map(Number); return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; };
@@ -709,8 +769,10 @@ async function runAxe(page, name) {
       ok('dark mode: no console errors or warnings', page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
 
     // ---------- 10. 只用鍵盤玩完一局 ----------
+    await section('10. 只用鍵盤玩完一局', async () => {
     for (const width of [375, 1280]) {
       const { context, page } = await openGames(browser, { width });
       const cols = colsFor(width);
@@ -783,8 +845,10 @@ async function runAxe(page, name) {
       ok(`keyboard: no console errors or warnings @${width}`, page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
 
     // ---------- 11. 觸控手機 ----------
+    await section('11. 觸控手機', async () => {
     {
       const { context, page } = await openGames(browser, { width: 390, height: 844, hasTouch: true, isMobile: true });
       await page.locator('.memory-card').nth(0).tap();
@@ -817,8 +881,10 @@ async function runAxe(page, name) {
         await context.close();
       }
     }
+    });
 
     // ---------- 12. 照片載入失敗：一行說明＋「重新載入」，只重新載入失敗的照片，遊戲不重置 ----------
+    await section('12. 照片載入失敗：一行說明＋「重新載入」，只重新載入失敗的照片，遊戲不重置', async () => {
     {
       const { context, page } = await newPage(browser, { width: 375 });
       const victim = PHOTO_IDS[2];
@@ -883,8 +949,31 @@ async function runAxe(page, name) {
       ok('image failure: no script errors (only the expected failed-resource messages)', errs.length === 0, JSON.stringify(errs));
       await context.close();
     }
+    });
+
+    // ---------- 12b. 只有 WebP 載不到（JPEG 沒問題）：重試會改用 JPEG ----------
+    await section('12b. 只有 WebP 載不到（JPEG 沒問題）：重試會改用 JPEG', async () => {
+    if (DATA.site.webp) {
+      const { context, page } = await newPage(browser, { width: 375 });
+      await page.route(/photos\/ayaka-\d\d-\d+\.webp/, (route) => route.abort());
+      await page.goto(gamesUrl, { waitUntil: 'load' });
+      await page.waitForFunction((n) => document.querySelectorAll('.memory-card').length === n, CARDS);
+      const shown = await page.waitForFunction(() => !document.querySelector('#memory-error').hidden, null, { timeout: 5000 }).then(() => true).catch(() => false);
+      ok('webp-only failure: the notice and the retry button appear', shown);
+      const mark = page.__requests.length;
+      await page.click('#memory-retry');
+      const healed = await page.waitForFunction(() => document.querySelector('#memory-error').hidden, null, { timeout: 8000 }).then(() => true).catch(() => false);
+      const retried = page.__requests.slice(mark).map((u) => u.split('/').pop());
+      ok('webp-only failure: retrying loads the JPEG instead, and the notice disappears', healed && retried.length === PAIRS && retried.every((n) => /^ayaka-\d\d\.jpg$/.test(n)), JSON.stringify(retried));
+      await clickFlip(page, 0);
+      const first = await page.evaluate(() => { const img = document.querySelector('.memory-card.is-up img'); return { loaded: !!img && img.complete && img.naturalWidth > 0, src: img ? img.currentSrc.split('/').pop() : null }; });
+      ok('webp-only failure: after the retry a flipped card shows its photo (JPEG)', first.loaded && /^ayaka-\d\d\.jpg$/.test(first.src || ''), JSON.stringify(first));
+      await context.close();
+    }
+    });
 
     // ---------- 13. 停用 JavaScript、data.js 壞掉 ----------
+    await section('13. 停用 JavaScript、data.js 壞掉', async () => {
     {
       const { context, page } = await newPage(browser, { width: 375, javaScriptEnabled: false });
       await page.goto(gamesUrl, { waitUntil: 'load' });
@@ -902,8 +991,10 @@ async function runAxe(page, name) {
       ok('data.js broken: the page falls back to nojs.css (no empty skeleton) and the game scripts stay quiet', broken.main === 0 && broken.fallback && errs.length === 0, JSON.stringify({ broken, errs }));
       await context.close();
     }
+    });
 
     // ---------- 14. 首頁的入口 ----------
+    await section('14. 首頁的入口', async () => {
     for (const width of [375, 1280]) {
       const { context, page } = await newPage(browser, { width });
       await page.goto(baseUrl, { waitUntil: 'load' });
@@ -937,13 +1028,15 @@ async function runAxe(page, name) {
       await page.waitForFunction((n) => document.querySelectorAll('.memory-card').length === n, CARDS);
       ok(`home: the entry opens games.html in the chosen language @${width}`, (await page.evaluate(() => document.documentElement.lang)) === 'zh-Hant' && (await page.evaluate(() => document.querySelector('h1').textContent)) === UI.gamesTitle.zh);
       await page.click('.games__back a');
-      await page.waitForURL((u) => /\/(index\.html)?$/.test(u.pathname));
-      ok(`games page: the back link returns to the home page @${width}`, true);
+      const backHome = await page.waitForURL((u) => /\/(index\.html)?$/.test(u.pathname), { timeout: 10000 }).then(() => true).catch(() => false);
+      ok(`games page: the back link returns to the home page @${width}`, backHome, page.url());
       ok(`home ↔ games: no console errors or warnings @${width}`, page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
+    });
 
     // ---------- 15. 截圖：入口、開始、翻開一張、錯配、配對成功、全部完成 ----------
+    await section('15. 截圖：入口、開始、翻開一張、錯配、配對成功、全部完成', async () => {
     const combos = [];
     for (const width of [375, 1280]) { combos.push({ width, lang: 'ja', scheme: 'light', full: true }, { width, lang: 'zh', scheme: 'dark', full: true }, { width, lang: 'ja', scheme: 'dark', full: false }, { width, lang: 'zh', scheme: 'light', full: false }); }
     for (const combo of combos) {
@@ -1020,6 +1113,8 @@ async function runAxe(page, name) {
       await runAxe(page, 'image error ja-light-375');
       await context.close();
     }
+    });
+
     /* ---------- 導覽與選單（2026-12-08）：檢查都在 scripts/qa-nav.js ---------- */
     try {
       await require('./qa-nav.js').games({ browser, baseUrl, outDir, ok, report, axeSource });

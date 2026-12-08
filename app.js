@@ -502,12 +502,12 @@
   }
 
   /* ---------- 雜誌介紹（data.js 的 magazines） ----------
-     照分類排成三段：個人封面、與其他成員（每一筆完整呈現，和作品同一種條目）、NiziU 團體（緊湊的一覧，預設收合）。
+     照分類排成三段：個人封面、與其他成員（每一筆完整呈現，和作品同一種條目）、NiziU 團體（緊湊的一覽，預設收合）。
      只有文字與官方頁面的連結；每一段裡由新到舊。年表的連結會跳到某一筆（#magazine-代號）。 */
   var MAGAZINE_GROUPS = [
     { id: 'solo', title: 'magazineGroupSolo' },
     { id: 'members', title: 'magazineGroupMembers' },
-    { id: 'group', title: 'magazineGroupGroup', index: true }   // index：緊湊的一覧，收在 <details> 裡
+    { id: 'group', title: 'magazineGroupGroup', index: true }   // index：緊湊的一覽，收在 <details> 裡
   ];
   function magazineById(id) {
     return (DATA.magazines || []).filter(function (mag) { return mag.id === id; })[0] || null;
@@ -562,8 +562,8 @@
     item.appendChild(magazineLinks(mag));
     return item;
   }
-  /** 一覧裡的一列（NiziU 團體）：左邊日期，右邊雜誌名與期別、登場形式、一句介紹、連結。
-      一覧裡每一列都只寫日期（上方一行說明只講排序） */
+  /** 一覽裡的一列（NiziU 團體）：左邊日期，右邊雜誌名與期別、登場形式、一句介紹、連結。
+      一覽裡每一列都只寫日期（上方一行說明只講排序） */
   function buildMagazineRow(mag) {
     var item = el('li', 'mag-row');
     item.id = 'magazine-' + mag.id;
@@ -612,7 +612,7 @@
     });
   }
 
-  /** 網址是 #magazine-代號、而那一筆在收合的一覧裡：先展開，再捲過去並把焦點移到那一筆 */
+  /** 網址是 #magazine-代號、而那一筆在收合的一覽裡：先展開，再捲過去並把焦點移到那一筆 */
   function revealMagazineTarget() {
     var m = /^#(magazine-[a-z0-9-]+)$/.exec(window.location.hash);
     var target = m ? doc.getElementById(m[1]) : null;

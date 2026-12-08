@@ -8,7 +8,7 @@
 - 本站的程式不收集訪客資料，也不設定 cookie。本站未另外加入分析或追蹤工具；託管服務商可能依其政策處理必要的連線與安全紀錄。這個網站放在 GitHub Pages 上：依 GitHub 的說明，造訪 GitHub Pages 的網站時，訪客的 IP 位址會被記錄並保存，用於安全目的（[What is GitHub Pages? 的「Data collection」](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)，2026-11-25 查閱）。那些紀錄由 GitHub 保管，本站沒有取得，也沒有使用。
 - 不載入任何第三方資源（沒有 CDN、沒有 Google Fonts、沒有外部指令碼）；字型使用系統字型。
 - 瀏覽器端只會在 `localStorage` 記一個值：語言設定（`ayaka-fansite:lang` = `ja` 或 `zh`）。讀寫都包在 `try/catch` 裡，被封鎖時網站照常運作。
-- 小遊戲頁（`games.html`，2026-12-07）同樣是純靜態：CSP 和首頁完全相同，不載入任何外部資源，照片只用站內既有的活動照片；不登入、不計分、不追蹤，也不儲存任何遊玩紀錄（瀏覽器裡仍然只有上面那一個語言設定）。被 iframe 嵌入時和首頁一樣只留下開啟連結。
+- 小遊戲頁（`games.html`，2026-12-08）同樣是純靜態：CSP 和首頁完全相同，不載入任何外部資源，照片只用站內既有的活動照片；不登入、不計分、不追蹤，也不儲存任何遊玩紀錄（瀏覽器裡仍然只有上面那一個語言設定）。被 iframe 嵌入時和首頁一樣只留下開啟連結。
 - 「分享這個網站」按鈕不送出任何資料到第三方：只呼叫瀏覽器內建的 Web Share API（系統分享選單）或剪貼簿 API，沒有第三方分享按鈕或追蹤程式碼；分享的內容只有網站標題、一句說明和 `<link rel="canonical">` 的網址，之後要分享到哪裡完全由使用者在自己的裝置上決定。
 
 ## 已採取的防護與用途
@@ -20,7 +20,7 @@
 | 只用 `textContent`／`createElement` 寫入畫面 | `app.js` 把 `data.js`、`letter.js` 把 `letter-data.js` 的資料畫到畫面時都不使用 `innerHTML`；小遊戲頁（`games.js`、`game-memory.js`）也一樣，牌、狀態與圖樣都用 `createElement`／`createElementNS`／`textContent` 建立；頁首選單的 `nav.js`（首頁與遊戲頁共用）只切換按鈕的 `aria-expanded` 屬性，不寫入任何內容；「最新消息」和其他區塊一樣由 `app.js` 用 `textContent` 與 `extLink()` 畫出 | 資料裡就算含有 `<`、`>` 等字元，也只會被當成文字顯示，不會變成 HTML（防 XSS） |
 | Referrer 政策 | `<meta name="referrer" content="no-referrer">` | 訪客從本站點到任何地方時，不會把本站網址當作來源送出 |
 | 外部連結 | 出處、官方作品頁、官方連結等外部連結都由 `app.js` 的 `extLink()` 產生：只接受 `https://` 網址（其他只顯示文字），一律加上 `target="_blank"` 與 `rel="noopener noreferrer"`；連結目的地只來自 `data.js`，沒有任何使用者輸入。只有連結，沒有嵌入（iframe、第三方腳本、圖片都沒有），CSP 沒有因此放寬 | 防止被開啟的頁面操控本站視窗（`window.opener`）並且不送出 referrer；訪客的瀏覽器不會因為打開本站而連到任何第三方 |
-| 被 iframe 嵌入時的保護 | `app.js` 檢查 `window.top !== window.self`：被嵌入時先嘗試導回最上層（同來源才會成功），然後**把整頁內容清空，只留下一段說明與「開啟網站」連結**（`target="_top"`） | GitHub Pages 無法設定 `X-Frame-Options`／`frame-ancestors` 標頭，瀏覽器也不允許跨來源 iframe 在沒有使用者互動時導向最上層，所以無法完全阻止被框；但被框的頁面會變成不可用的空殼，點擊劫持（clickjacking）與冒充就沒有內容可利用。訪客點連結即可在最上層開啟真正的網站。 |
+| 被 iframe 嵌入時的保護 | 三個頁面各有一份相同的檢查（首頁在 `app.js`、信頁在 `letter.js`、小遊戲頁在 `games.js`；改其中一份時三份要一起改）：`window.top !== window.self`，被嵌入時先嘗試導回最上層（同來源才會成功），然後**把整頁內容清空，只留下一段說明與「開啟網站」連結**（`target="_top"`） | GitHub Pages 無法設定 `X-Frame-Options`／`frame-ancestors` 標頭，瀏覽器也不允許跨來源 iframe 在沒有使用者互動時導向最上層，所以無法完全阻止被框；但被框的頁面會變成不可用的空殼，點擊劫持（clickjacking）與冒充就沒有內容可利用。訪客點連結即可在最上層開啟真正的網站。 |
 | 分享按鈕 | `app.js` 只呼叫 `navigator.share`（有的話）或 `navigator.clipboard.writeText`，網址固定取 `<link rel="canonical">` 的絕對網址（`share.js` 只接受 http/https）；狀態文字只用 `textContent` 寫入 | 不載入第三方分享元件、不送出任何資料到第三方，也不會把含 query／hash 的目前網址或非 http(s) 的內容放進分享資料 |
 | 照片中繼資料 | `photos/` 裡的照片（活動照片與視訊截圖）已去除 EXIF、ICC 等中繼資料（GPS、拍攝裝置等）；新照片用 `scripts/import_photos.py` 處理時也會一併去除 | 不洩漏拍攝位置與裝置資訊 |
 | 相對路徑 | 所有資源都用相對路徑 | 放在 `https://ikukou0822.github.io/ayaka-fansite/` 這種子路徑下也能正常運作，不會意外去抓別的網址 |

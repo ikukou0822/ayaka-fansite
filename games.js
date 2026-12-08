@@ -133,6 +133,8 @@
     } catch (e) {
       entry.instance = null;
       section.hidden = true;   // 這款遊戲的設定有問題（例如 data.js 的照片清單）：不顯示壞掉的畫面
+      // 不要安靜地吞掉：留一行在 console，維護的人才查得到原因（QA 也會把 console 的錯誤當成失敗）
+      if (window.console && typeof window.console.error === 'function') { window.console.error(e); }
     }
   }
   window.AyakaGames = {
