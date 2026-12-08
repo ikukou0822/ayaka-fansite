@@ -976,7 +976,7 @@ main section:focus { outline: none; }
   letter-spacing: 0.04em;
 }
 .mag-row__date time { white-space: nowrap; }
-.mag-row__date { word-break: keep-all; }   /* 「配布開始／開始發放」整個詞換到下一行，不從中間拆開 */
+.mag-row__date { word-break: keep-all; }   /* 日期不從中間拆開（一覧裡每一列都只有日期） */
 .mag-row__title { line-height: 1.6; overflow-wrap: anywhere; }
 .mag-row .mag__name { font-size: inherit; }
 .mag-row__form { font-size: var(--step--1); line-height: 1.7; }
@@ -1073,7 +1073,7 @@ main section:focus { outline: none; }
   .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5) 20px; }
 }
 
-/* 小遊戲頁（games.html）的入口：活動照片下面的一行——小小的牌背圖示、一句話、一個連結。
+/* 小遊戲頁（games.html）的入口：活動照片下面的一行——一句話、一個連結（沒有圖示）。
    不是卡片（全站的卡片只有信的入口）；遊戲自己的樣式都在 games.css，首頁不載入 */
 .games-entry {
   display: flex;
@@ -1085,7 +1085,6 @@ main section:focus { outline: none; }
   line-height: 1.7;
   color: var(--text-muted);
 }
-.games-entry__mark { flex: 0 0 auto; width: 16px; height: 20px; }
 .games-entry__text { word-break: auto-phrase; }
 .games-entry__text:empty { min-width: 18em; min-height: 1.7em; }
 

@@ -97,46 +97,44 @@
   </header>
 
   <main id="main" class="games" tabindex="-1">
+    <!-- 這一頁由上而下：頁面標題 → 遊戲名稱 → 規則一句 → 狀態一列 → 牌。牌直接排在頁面底色上，不放進色帶、卡片或框裡。 -->
     <header class="games__head">
       <h1 class="games__title" data-ui="gamesTitle"></h1>
-      <p class="games__lead" data-ui="gamesLead"></p>
     </header>
 
-    <!-- 每款遊戲一個 <section class="game" data-game="代號">：左邊（手機在上）是標題、規則與狀態，右邊（手機在下）是遊戲本身。
+    <!-- 每款遊戲一個 <section class="game" data-game="代號">：遊戲名稱、規則、狀態，接著就是遊戲本身。
          遊戲之間互不相干；之後加新遊戲，就在下面再放一個 section（做法見 README 的「小遊戲」）。 -->
     <section class="game" id="memory" data-game="memory" aria-labelledby="memory-title">
-      <div class="game__inner">
-        <div class="game__panel">
-          <h2 class="game__title" id="memory-title" data-ui="memoryTitle"></h2>
-          <p class="game__rule" data-ui="memoryRule"></p>
-          <!-- 鍵盤操作的說明：只在有滑鼠／鍵盤的裝置顯示（games.css） -->
-          <p class="game__hint" data-ui="memoryKeysHint"></p>
+      <h2 class="game__title" id="memory-title" data-ui="memoryTitle"></h2>
+      <p class="game__rule" data-ui="memoryRule"></p>
+      <!-- 鍵盤操作的說明：只在有滑鼠與鍵盤的裝置看得到；觸控裝置上不佔版面，但仍留在頁面裡給螢幕閱讀器（games.css 的 .game__hint） -->
+      <p class="game__hint" data-ui="memoryKeysHint"></p>
 
-          <!-- 狀態：每配成一組開一朵花（裝飾，數字才是給人讀的）。這裡不是 live region：播報另外放在下面的 #memory-live -->
-          <div class="memory-status" id="memory-status">
-            <div class="memory-status__blooms" id="memory-blooms" aria-hidden="true"></div>
-            <p class="memory-status__item memory-status__item--pairs"><span class="memory-status__label" data-ui="memoryPairs"></span> <span class="memory-status__num" id="memory-pairs"></span></p>
-            <p class="memory-status__item memory-status__item--turns"><span class="memory-status__label" data-ui="memoryTurns"></span> <span class="memory-status__num" id="memory-turns"></span></p>
-            <!-- 全部完成時才顯示 -->
-            <div class="memory-status__done" id="memory-done" hidden>
-              <p class="memory-status__done-text" data-ui="memoryDone"></p>
-              <p class="memory-status__done-turns" id="memory-done-turns"></p>
-            </div>
-            <button type="button" class="memory-restart" id="memory-restart" data-ui="memoryRestart"></button>
-          </div>
+      <!-- 狀態一列：每配成一組開一朵花（裝飾，數字才是給人讀的）、組數、回合數。這裡不是 live region：播報另外放在下面的 #memory-live -->
+      <div class="memory-status" id="memory-status">
+        <div class="memory-status__blooms" id="memory-blooms" aria-hidden="true"></div>
+        <p class="memory-status__item memory-status__item--pairs"><span class="memory-status__label" data-ui="memoryPairs"></span> <span class="memory-status__num" id="memory-pairs"></span></p>
+        <p class="memory-status__item memory-status__item--turns"><span class="memory-status__label" data-ui="memoryTurns"></span> <span class="memory-status__num" id="memory-turns"></span></p>
+      </div>
 
-          <!-- 照片沒載入成功時才顯示 -->
-          <p class="memory-error" id="memory-error" hidden>
-            <span data-ui="memoryImageError"></span>
-            <button type="button" class="memory-error__retry" id="memory-retry" data-ui="memoryImageRetry"></button>
-          </p>
+      <!-- 照片沒載入成功時才顯示 -->
+      <p class="memory-error" id="memory-error" hidden>
+        <span data-ui="memoryImageError"></span>
+        <button type="button" class="memory-error__retry" id="memory-retry" data-ui="memoryImageRetry"></button>
+      </p>
 
-          <p class="visually-hidden" id="memory-live" role="status" aria-live="polite" aria-atomic="true"></p>
+      <p class="visually-hidden" id="memory-live" role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <ul class="memory-board" id="memory-board" role="list" data-ui-aria-label="memoryBoardLabel"></ul>
+
+      <!-- 牌的下方：全部完成時才有完成訊息與回合數；「もう一度遊ぶ／再玩一次」在翻開第一張牌之後才出現（還沒翻牌時沒有東西可以重來），
+           兩者都沒有的時候這裡不佔任何空間 -->
+      <div class="memory-foot" id="memory-foot">
+        <div class="memory-done" id="memory-done" hidden>
+          <p class="memory-done__text" data-ui="memoryDone"></p>
+          <p class="memory-done__turns" id="memory-done-turns"></p>
         </div>
-
-        <div class="game__stage">
-          <ul class="memory-board" id="memory-board" role="list" data-ui-aria-label="memoryBoardLabel"></ul>
-        </div>
+        <button type="button" class="memory-restart" id="memory-restart" data-ui="memoryRestart" hidden></button>
       </div>
     </section>
 

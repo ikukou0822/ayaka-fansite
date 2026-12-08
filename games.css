@@ -3,8 +3,9 @@
    底下是 styles.css：顏色、字級、留白、頁首、頁尾都沿用那邊的變數與規則，這裡只放遊戲自己的東西。
    設計上的約定（為什麼這樣排、之後加遊戲要守什麼）寫在 DESIGN.md 的「小遊戲頁」。
 
+   版面：頁面標題 → 遊戲名稱 → 規則一句 → 狀態一列 → 牌。牌直接排在頁面底色上，沒有色帶、卡片、框與陰影。
    這一頁比首頁活潑一點的地方只有兩樣：牌背的花，和「每配成一組就開一朵花」的進度列
-   （六組＝彩虹線上的六個顏色）。其他都照首頁：白底、淡粉色的區塊、黑體、沒有卡片與陰影。
+   （顏色是彩虹線上的六個色相；超過六組時從第一個顏色再循環）。
    ===================================================================== */
 
 /* ---------- 這一頁自己的顏色 ----------
@@ -18,8 +19,9 @@
   --g-ink: #b85d7a;
   --g-seed: #fbe6a8;
   --g-leaf: #bfe0c8;
-  /* 進度列的六朵花：和頁首彩虹線相同的六個色相，調深一點，白底上才看得出形狀 */
-  --g-bloom-off: #e6d6dd;
+  /* 進度列的花：和頁首彩虹線相同的六個色相，調深一點，白底上才看得出形狀。
+     --g-bloom-off 是還沒開的空花：比底色深一截，一眼看得出「還有幾朵」 */
+  --g-bloom-off: #dccbd3;
   --g-bloom-1: #f1a8bc;
   --g-bloom-2: #f4bd88;
   --g-bloom-3: #e9d373;
@@ -30,7 +32,7 @@
   --g-photo-bg: var(--surface-2);
 
   --g-radius: 14px;        /* 牌的圓角：比相簿的 12px 圓一點點，仍然是「照片」而不是「糖果」 */
-  --g-flip: 0.45s;
+  --g-flip: 0.45s;         /* 翻牌動畫的長度：只在這裡定義，game-memory.js 會讀這個值（不要在 JS 再寫一次） */
   --g-gap: 10px;
 }
 @media (prefers-color-scheme: dark) {
@@ -42,7 +44,7 @@
     --g-ink: #f3c3d0;
     --g-seed: #e3d193;
     --g-leaf: #7ea88d;
-    --g-bloom-off: #3a333f;
+    --g-bloom-off: #74697e;   /* 深色底上對比約 3.4:1（原本的 #3a333f 幾乎看不見） */
     --g-bloom-1: #d79aa9;
     --g-bloom-2: #d9b98f;
     --g-bloom-3: #d2c98f;
@@ -60,99 +62,104 @@
 .games-page .lang-switch { margin-left: auto; }   /* 沒有導覽列：語言切換靠右（和信頁相同） */
 .games-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-.games__head {
+/* 手機上標題區的留白收得比首頁小：牌要早一點出現（375×812 時牌的頂端在 380px 以內） */
+.games {
   max-width: var(--content);
   margin: 0 auto;
-  padding: var(--space-5) var(--gutter) var(--space-4);
+  padding: var(--space-4) var(--gutter) var(--space-6);
 }
+.games:focus { outline: none; }
+.games__head { margin-bottom: var(--space-3); }
 .games__title {
   font-size: var(--step-3);
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.3;
 }
-.games__lead {
-  margin-top: var(--space-2);
-  max-width: var(--measure);
-  color: var(--text-muted);
-  word-break: auto-phrase;
-}
 .games__title:empty { min-height: 1.3em; }
-.games__lead:empty { min-height: 1.8em; }
+.games__back { margin-top: var(--space-5); }
 
-.games__back {
-  max-width: var(--content);
-  margin: 0 auto;
-  padding: var(--space-4) var(--gutter) var(--space-6);
-}
-
-/* ---------- 每款遊戲共用的外框 ----------
-   一款遊戲一個淡粉色的區塊（和首頁交錯的區塊同一個顏色），裡面不再包卡片。 */
-.game {
-  background: var(--bg-soft);
-  padding: var(--space-5) 0 var(--space-6);
-}
-.game + .game { margin-top: var(--space-5); }
-.game:focus { outline: none; }
-.game__inner {
-  max-width: var(--content);
-  margin: 0 auto;
-  padding: 0 var(--gutter);
+/* ---------- 每款遊戲共用 ----------
+   一款遊戲一個 section，直接排在頁面底色上（不包卡片、不鋪色帶）；
+   第二款之後用一條細線和上一款分開，和相簿的第二組同一種分法。 */
+.game + .game {
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
 }
 .game__title {
-  font-size: var(--step-2);
+  font-size: var(--step-1);
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.4;
 }
 .game__rule {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
   max-width: var(--measure);
   word-break: auto-phrase;
 }
 .game__title:empty { min-height: 1.4em; }
 .game__rule:empty { min-height: 1.8em; }
-.game__stage { margin-top: var(--space-3); }
-/* 鍵盤操作的說明：只在有滑鼠／鍵盤的裝置顯示（手機上用不到） */
+/* 鍵盤操作的說明：只在有滑鼠與鍵盤的裝置看得到。
+   觸控裝置上不用 display: none，而是收成看不見、不佔版面的 1px（和 .visually-hidden 同樣的作法）：
+   接了鍵盤、開著螢幕閱讀器的平板或手機仍然讀得到這一句。 */
 .game__hint {
-  display: none;
-  margin-top: var(--space-2);
-  max-width: var(--measure);
-  word-break: auto-phrase;
-  font-size: var(--step--1);
-  line-height: 1.7;
-  color: var(--text-muted);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  .game__hint { display: block; }
+  .game__hint {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: var(--space-1) 0 0;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    max-width: var(--measure);
+    word-break: auto-phrase;
+    font-size: var(--step--1);
+    line-height: 1.7;
+    color: var(--text-muted);
+  }
 }
 
 /* ---------- 照片配對：狀態 ----------
-   手機：第一列是花＋已配對組數，第二列是回合數＋「再玩一次」。緊貼在牌的上方，玩的時候一眼看得到。 */
+   一列：花（一組一朵）、已配對組數、回合數。緊貼在牌的上方；高度固定，配對與完成時牌都不會被推動。
+   放不下時（很窄的畫面、或組數比較多）自然換到第二列。 */
 .memory-status {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "blooms pairs"
-    "turns  restart";
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  max-width: 440px;   /* 和牌的寬度一樣，「再玩一次」才會對齊牌的右緣 */
-  margin-top: var(--space-4);
+  gap: 2px 10px;
+  min-height: 30px;
+  margin-top: var(--space-3);
 }
 .memory-status__blooms {
-  grid-area: blooms;
   display: flex;
-  gap: 3px;
-  min-height: 22px;
+  gap: 2px;
+  margin-right: 2px;
 }
 .bloom {
   display: block;
-  width: 22px;
-  height: 22px;
+  flex: 0 0 auto;
+  width: clamp(16px, 4.6vw, 22px);
+  height: clamp(16px, 4.6vw, 22px);
   overflow: visible;
   --bloom-fill: var(--g-bloom-off);
-  --bloom-seed: var(--bg-soft);
+  --bloom-seed: var(--bg);
+}
+/* 超過 6 組（最多 9 組）時花小一點，手機上盡量還是排成一列 */
+.memory-status__blooms:has(.bloom:nth-child(7)) .bloom {
+  width: clamp(13px, 3.8vw, 22px);
+  height: clamp(13px, 3.8vw, 22px);
 }
 .bloom-petals { fill: var(--bloom-fill); transition: fill 0.25s ease; }
 .bloom-seed { fill: var(--bloom-seed); }
@@ -163,11 +170,15 @@
 .bloom--5.is-on, .is-bloom-5 { --bloom-fill: var(--g-bloom-5); }
 .bloom--6.is-on, .is-bloom-6 { --bloom-fill: var(--g-bloom-6); }
 .bloom.is-on { --bloom-seed: var(--g-bloom-seed); animation: bloom-open 0.4s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-.bloom--2 { --bloom-i: 1; }
-.bloom--3 { --bloom-i: 2; }
-.bloom--4 { --bloom-i: 3; }
-.bloom--5 { --bloom-i: 4; }
-.bloom--6 { --bloom-i: 5; }
+/* 完成時依序跳一下用的順序（最多 9 朵） */
+.bloom:nth-child(2) { --bloom-i: 1; }
+.bloom:nth-child(3) { --bloom-i: 2; }
+.bloom:nth-child(4) { --bloom-i: 3; }
+.bloom:nth-child(5) { --bloom-i: 4; }
+.bloom:nth-child(6) { --bloom-i: 5; }
+.bloom:nth-child(7) { --bloom-i: 6; }
+.bloom:nth-child(8) { --bloom-i: 7; }
+.bloom:nth-child(9) { --bloom-i: 8; }
 @keyframes bloom-open {
   from { transform: scale(0.6) rotate(-30deg); }
   to   { transform: none; }
@@ -179,85 +190,32 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
-.memory-status__item--pairs { grid-area: pairs; }
-.memory-status__item--turns { grid-area: turns; }
 .memory-status__num {
-  margin-left: 0.35em;
+  margin-left: 0.25em;
   font-family: var(--font-display);
-  font-size: var(--step-1);
+  font-size: var(--step-0);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
-/* 「もう一度遊ぶ／再玩一次」：玩到一半時是安靜的細框膠囊，全部完成後變成實心（這時它是下一步） */
-.memory-restart {
-  grid-area: restart;
-  justify-self: end;
-  min-height: 40px;
-  padding: 0 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--accent-strong);
-  font-size: var(--step--1);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  line-height: 1.4;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-.memory-restart:hover { background: var(--accent-soft); border-color: var(--accent); }
-.memory-restart:empty { min-width: 8em; }
-
-/* 全部完成：花變大排成一列，下面是完成訊息、回合數與按鈕。牌留在原地，六組照片都看得到 */
-.memory-status.is-done {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "blooms"
-    "done"
-    "restart";
-  gap: var(--space-2);
-}
-.memory-status.is-done .memory-status__item { display: none; }
-.memory-status.is-done .memory-status__blooms { gap: 5px; min-height: 30px; }
+/* 全部完成：這一列只留下開滿的花（依序跳一下——這一頁會自己動的只有這一次）；
+   組數與回合數收起來，完成訊息與回合數在牌的下方。
+   用 visibility 而不是 display：這一列的高度不變（組數多、換成兩列時也一樣），牌才不會被推動 */
+.memory-status.is-done .memory-status__item { visibility: hidden; }
 .memory-status.is-done .bloom {
-  width: 30px;
-  height: 30px;
   animation: bloom-wave 0.6s cubic-bezier(0.3, 1.4, 0.5, 1) both;
   animation-delay: calc(var(--bloom-i, 0) * 70ms);
 }
 @keyframes bloom-wave {
   0%   { transform: translateY(0) scale(0.8); }
-  45%  { transform: translateY(-5px) scale(1.06); }
+  45%  { transform: translateY(-4px) scale(1.06); }
   100% { transform: none; }
 }
-.memory-status__done { grid-area: done; }
-.memory-status__done-text {
-  font-size: var(--step-1);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-}
-.memory-status__done-turns {
-  font-size: var(--step--1);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.memory-status.is-done .memory-restart {
-  justify-self: start;
-  min-height: 44px;
-  padding: 0 24px;
-  margin-top: var(--space-1);
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-  color: var(--bg);
-  font-size: var(--step-0);
-}
-.memory-status.is-done .memory-restart:hover { background: var(--text); border-color: var(--text); }
 
-/* 照片沒載入成功：一行說明＋文字按鈕 */
+/* 照片沒載入成功：一行說明＋文字按鈕（在牌的上方，手機上第一眼看得到） */
 .memory-error {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
   font-size: var(--step--1);
   line-height: 1.7;
   color: var(--accent-strong);
@@ -276,12 +234,16 @@
 .memory-error__retry:hover { text-decoration-thickness: 2px; }
 
 /* ---------- 照片配對：牌 ----------
-   牌和照片都是 4:5，照片整張放進去，不裁切。手機 3 欄×4 列，560px 以上 4 欄×3 列。 */
+   牌和照片都是 4:5，照片整張放進去，不裁切。
+   欄數：手機 3 欄、600px 以上 4 欄、1000px 以上 6 欄。預設 6 組（12 張）是 3×4／4×3／6×2；
+   改成 9 組（18 張）時是 3×6／4 欄自然換列（最後一列 2 張）／6×3。
+   max-width 讓牌不會大到一個畫面放不下兩列（大手機、平板直向）。 */
 .memory-board {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--g-gap);
   max-width: 440px;
+  margin-top: 12px;
 }
 .memory-board__cell { position: relative; }
 .memory-card {
@@ -350,29 +312,27 @@
 }
 .memory-card.is-up { cursor: default; }
 
-/* 已配對：一圈和那朵花同色的細框，右上角一朵小花（疊在牌的角上，不蓋到照片中間） */
-.memory-card.is-matched::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: 0 0 0 3px var(--bloom-fill);   /* 畫在牌的外側，不蓋到照片 */
-  pointer-events: none;
-}
+/* 已配對：只在牌的右下角留一朵和進度列同色的小花（沒有外框）。
+   不只靠顏色：小花本身就是記號，牌的名稱也會加上「そろいました／已配對」。
+   小花底下墊一個和頁面同色的小圓，疊在照片上才看得清楚；位置在角落，不蓋到臉。 */
 .memory-card__badge {
   position: absolute;
-  top: -9px;
-  right: -9px;
+  right: 5px;
+  bottom: 5px;
   z-index: 1;
-  width: 26px;
-  height: 26px;
-  padding: 2px;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
   border-radius: 50%;
-  background: var(--bg-soft);
+  background: var(--bg);
   overflow: visible;
+  pointer-events: none;
   --bloom-seed: var(--g-bloom-seed);
   animation: bloom-open 0.4s 0.25s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  transition: opacity 0.4s ease 0.9s;
 }
+/* 全部完成：每一張都配對了，小花不再需要——淡出後牌上只剩照片，像相簿的一頁 */
+.memory-board.is-done .memory-card__badge { opacity: 0; }
 
 /* 照片沒載入成功的牌：先用說明文字代替照片（重新載入成功後換回照片） */
 .memory-card__fallback {
@@ -391,41 +351,76 @@
 .memory-card__face.is-failed picture,
 .memory-card__face.is-failed .memory-card__img { display: none; }
 
-@media (min-width: 560px) {
-  .games-page { --g-gap: 12px; }
-  .memory-board { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 720px; }
-  .memory-status { max-width: 720px; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "blooms pairs restart" "turns turns restart"; }
+/* ---------- 照片配對：牌的下方 ----------
+   翻開第一張之前這裡什麼都沒有（不佔空間）。翻過牌之後出現「もう一度遊ぶ／再玩一次」（安靜的細框膠囊）；
+   全部完成時多出完成訊息與回合數，按鈕變成實心（這時它是下一步）。牌留在原地，不被推動。 */
+.memory-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  scroll-margin-bottom: var(--space-4);   /* 完成時捲進畫面：按鈕不貼著視窗底端 */
+}
+.memory-done {
+  margin-top: var(--space-4);
+  animation: memory-done-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) var(--g-flip) both;   /* 等最後一張翻好，訊息浮現一次 */
+}
+@keyframes memory-done-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+.memory-done__text {
+  font-size: var(--step-1);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+.memory-done__turns {
+  font-size: var(--step--1);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.memory-restart {
+  min-height: 40px;
+  margin-top: var(--space-3);
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-strong);
+  font-size: var(--step--1);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.memory-restart:hover { background: var(--accent-soft); border-color: var(--accent); }
+.memory-restart.is-primary {
+  min-height: 44px;
+  margin-top: var(--space-4);
+  padding: 0 24px;
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--bg);
+  font-size: var(--step-0);
+}
+.memory-restart.is-primary:hover { background: var(--text); border-color: var(--text); }
+
+@media (min-width: 600px) {
+  .games-page { --g-gap: 14px; }
+  .memory-status { gap: 2px var(--space-4); }
+  .memory-status__blooms { gap: 4px; }
+  .memory-board { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 660px; }   /* 牌最寬約 155px：768×900 的畫面放得下三列 */
+  .memory-card__badge { right: 7px; bottom: 7px; width: 28px; height: 28px; }
 }
 @media (min-width: 900px) {
-  .games-page { --g-gap: 14px; }
-  .game { padding: var(--space-6) 0; }
+  .games { padding: var(--space-5) var(--gutter) var(--space-7); }
+  .games__head { margin-bottom: var(--space-4); }
 }
-
-/* 1000px 以上：和首頁的區塊一樣左右兩欄。左邊是標題、規則、狀態，右邊是 4×3 的牌 */
+/* 1000px 以上：6 欄，說明與狀態仍然在牌的上方（不分左右兩欄） */
 @media (min-width: 1000px) {
-  .game__inner {
-    display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
-    gap: var(--space-5) var(--space-7);
-    align-items: start;
-  }
-  .game__stage { margin-top: 0; }
-  .memory-board { max-width: 600px; margin-left: auto; }
-  .memory-status,
-  .memory-status.is-done {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "blooms"
-      "pairs"
-      "turns"
-      "done"
-      "restart";
-    gap: var(--space-2);
-    margin-top: var(--space-5);
-  }
-  .memory-status__blooms { gap: 5px; min-height: 30px; margin-bottom: var(--space-2); }
-  .bloom { width: 30px; height: 30px; }
-  .memory-restart { justify-self: start; margin-top: var(--space-3); }
+  .games-page { --g-gap: 16px; }
+  .memory-board { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: none; margin-top: var(--space-3); }
 }
 
 /* ---------- 減少動態效果 ----------
@@ -434,17 +429,19 @@
 @media (prefers-reduced-motion: reduce) {
   .memory-card__inner,
   .memory-card__back,
+  .memory-card__badge,
   .bloom-petals { transition: none; }
   .bloom,
   .bloom.is-on,
   .memory-status.is-done .bloom,
-  .memory-card__badge { animation: none; }
+  .memory-card__badge,
+  .memory-done { animation: none; }
 }
 
 /* ---------- Windows 高對比 ---------- */
 @media (forced-colors: active) {
   .memory-card__back { border: 1px solid ButtonText; }
-  .memory-card.is-matched::after { box-shadow: none; border: 3px solid Highlight; }
+  .memory-card__badge { background: Canvas; }
 }
 
 /* ---------- 列印 ---------- */

@@ -305,17 +305,13 @@ test('雜誌：每一筆的必要欄位齊全，日文與中文都不是空字�
     for (const key of ['issue', 'form', 'text']) {
       assert.ok(mag[key] && text(mag[key].ja) && text(mag[key].zh), `${mag.id} 的 ${key} 缺少日文或中文`);
     }
-    if (mag.dateLabel !== undefined) {
-      for (const lang of ['ja', 'zh']) {
-        assert.ok(text(mag.dateLabel[lang]) && mag.dateLabel[lang].includes('{date}'), `${mag.id} 的 dateLabel.${lang} 要有 {date}`);
-        assert.doesNotMatch(mag.dateLabel[lang], /発売|發售/, `${mag.id}：另外寫 dateLabel 的是「不是發售」的情況`);
-      }
-    }
+    // dateOnly：沒有「發售」的刊物（免費雜誌），只顯示日期。只能是 true（不需要時整個欄位不寫）
+    if (mag.dateOnly !== undefined) { assert.equal(mag.dateOnly, true, `${mag.id} 的 dateOnly 只能是 true`); }
     if (mag.nameLang !== undefined) { assert.equal(mag.nameLang, 'ja'); }
     // 介紹文：日文用です・ます體結尾；不替本人編造發言
     assert.match(mag.text.ja, /(です|ます|ました|でした)。$/, `${mag.id}：日文介紹請用です・ます體`);
     assert.doesNotMatch(mag.text.ja + mag.text.zh, /AYAKAは.*と(話|語)|彩花說|AYAKA 說|她說/, `${mag.id}：介紹文只寫查證過的事實，不寫本人的發言`);
-    const known = ['id', 'group', 'date', 'dateLabel', 'name', 'nameLang', 'issue', 'form', 'text', 'official', 'sources'];
+    const known = ['id', 'group', 'date', 'dateOnly', 'name', 'nameLang', 'issue', 'form', 'text', 'official', 'sources'];
     assert.deepEqual(Object.keys(mag).filter((key) => !known.includes(key)), [], `${mag.id} 有不認得的欄位（圖片等不放）`);
   }
   for (const key of ['magazinesTitle', 'magazinesLead', 'magazineGroupSolo', 'magazineGroupMembers', 'magazineGroupGroup', 'magazineReleased', 'magazinesGroupSummary', 'magazinesGroupNote', 'timelineMagazineLink']) {
@@ -327,6 +323,43 @@ test('雜誌：每一筆的必要欄位齊全，日文與中文都不是空字�
     assert.match(DATA.ui.worksTitle[lang], /雑誌|雜誌/, `ui.worksTitle.${lang} 要讓人知道這一區有雜誌`);
     assert.match(DATA.ui.worksLead[lang], /雑誌|雜誌/, `ui.worksLead.${lang} 要讓人知道這一區有雜誌`);
   }
+});
+
+test('雜誌：內容規則——介紹文不含網址或圖片、不寫成本人發言、每句日文以「。」結尾；NAILEX 不寫「初」；ch FILES 只顯示日期、期別不補年份', () => {
+  for (const mag of DATA.magazines) {
+    const all = [mag.text.ja, mag.text.zh, mag.form.ja, mag.form.zh, mag.issue.ja, mag.issue.zh].join('\n');
+    assert.doesNotMatch(all, /https?:\/\/|www\.|\.(jpe?g|png|webp|gif|svg|avif)\b/i, `${mag.id}：介紹文裡不放網址或圖片`);
+    assert.doesNotMatch(all, /彩花說|彩花表示|AYAKA說|AYAKA 說|AYAKA 表示|她說|她表示|と話して|と語って|と話しま|と語りま|そうです。|とのことです/, `${mag.id}：不要寫成本人的發言`);
+    assert.ok(mag.text.ja.endsWith('。'), `${mag.id}：text.ja 要以「。」結尾`);
+    assert.ok(mag.text.zh.endsWith('。'), `${mag.id}：text.zh 要以「。」結尾`);
+  }
+  const nailex = DATA.magazines.find((mag) => mag.id === 'nailex-2026-06-se');
+  assert.doesNotMatch(nailex.text.ja + nailex.text.zh + nailex.form.ja + nailex.form.zh, /初|第一次|首次/, 'NAILEX：官方頁面沒有寫「初」');
+  const chfiles = DATA.magazines.find((mag) => mag.id === 'chfiles-2021-12');
+  assert.equal(chfiles.issue.ja, '1月号', 'ch FILES 的期別官方沒有寫年份，不要自己補');
+  assert.equal(chfiles.issue.zh, '1 月號');
+  assert.equal(chfiles.dateOnly, true, 'ch FILES 是免費刊物，沒有「發售」：只顯示日期');
+  assert.deepEqual(DATA.magazines.filter((mag) => mag.dateOnly).map((mag) => mag.id), ['chfiles-2021-12']);
+  // 一覧上方的說明只講排序（有一筆不是發售日，不能說「日期是發售日」）
+  for (const lang of ['ja', 'zh']) { assert.doesNotMatch(DATA.ui.magazinesGroupNote[lang], /発売|發售|配布|發放/, `ui.magazinesGroupNote.${lang}`); }
+  assert.deepEqual(DATA.ui.magazinesGroupNote, { ja: '新しい順に並べています。', zh: '由新到舊排列。' });
+  // app.js：dateOnly 的那一筆不加「発売」；舊的 dateLabel 作法已經拿掉
+  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  assert.doesNotMatch(app + fs.readFileSync(path.join(ROOT, 'data.js'), 'utf8'), /dateLabel/, 'dateLabel 已改成 dateOnly');
+  assert.match(app, /mag\.dateOnly \? null : template/);
+});
+
+test('雜誌：同一筆裡的連結看得到的文字彼此不同（NAILEX 的兩個連結分得出來）', () => {
+  const visible = (id, lang) => { const src = DATA.sources[id]; const name = typeof src.name === 'string' ? src.name : src.name[lang]; return name + '|' + (src.published || ''); };
+  for (const mag of DATA.magazines) {
+    for (const lang of ['ja', 'zh']) {
+      const texts = [mag.official, ...mag.sources].map((id) => visible(id, lang));
+      // CUT 的三篇都是「CUT 編集部日記」，靠刊登日期分辨；其餘靠名稱
+      assert.equal(new Set(texts).size, texts.length, `${mag.id}（${lang}）有兩個連結的文字完全相同`);
+    }
+  }
+  assert.deepEqual(DATA.sources['nailex-contents-2026-06'].name, { ja: 'NAILEX（特集の紹介）', zh: 'NAILEX（特輯介紹）' });
+  assert.equal(DATA.sources.nailex.name, 'NAILEX', '既有的 nailex 來源名稱不改');
 });
 
 test('雜誌：發售日是 YYYY-MM-DD 而且是真實存在的日期', () => {

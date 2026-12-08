@@ -1257,6 +1257,15 @@ async function switchLang(page, lang) {
               textOk: !!mag && txt(el.querySelector('.entry__text, .mag-row__text')) === mag.text[lang],
               dateOk: !!mag && !!time && time.getAttribute('datetime') === mag.date && txt(time) === fmt(mag.date),
               dateLine: txt(el.querySelector('.mag__date, .mag-row__date')),
+              dateOnly: !!mag && mag.dateOnly === true, dateText: txt(time),
+              // 無障礙名稱＝連結裡全部的文字（看得到的＋只給螢幕閱讀器的）
+              names: links.map((a) => a.textContent.replace(/\s+/g, ' ').trim()),
+              hiddenKana: links.map((a) => a.querySelector('.visually-hidden')).filter(Boolean).reduce((acc, hint) => {
+                const w = document.createTreeWalker(hint, NodeFilter.SHOW_TEXT); let n;
+                while ((n = w.nextNode())) { if (/[ぁ-んァ-ヶ]/.test(n.textContent) && !n.parentElement.closest('[lang="ja"]')) acc.push(n.textContent); }
+                return acc;
+              }, []),
+              hiddenLang: links.map((a) => { const s = a.querySelector('.visually-hidden [lang]'); return s ? s.getAttribute('lang') + ':' + s.textContent : ''; }),
               heading: el.querySelector('h5') ? 'H5' : (el.querySelector('h1, h2, h3, h4, h6') ? 'other' : ''),
               tabindex: el.getAttribute('tabindex'),
               links: links.map((a) => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel, cls: a.className, text: own(a), hint: txt(a.querySelector('.visually-hidden')), named: txt(a.querySelector('.visually-hidden')).includes(label) })),
@@ -1283,6 +1292,8 @@ async function switchLang(page, lang) {
             more: more ? { open: more.open, summary: txt(more.querySelector('summary')), note: txt(more.querySelector('.mag-more__note')), rows: all('.mag-row', more).length, rowVisible: all('.mag-row', more).some((r) => (typeof r.checkVisibility === 'function' ? r.checkVisibility() : r.getBoundingClientRect().height > 0)) } : null,
             expectSummary: D.ui.magazinesGroupSummary[lang].replace('{count}', String(D.magazines.filter((x) => x.group === 'group').length)),
             released: D.ui.magazineReleased[lang].replace('{date}', '').trim(),
+            expectNote: D.ui.magazinesGroupNote[lang],
+            jaNamed: D.magazines.filter((x) => x.nameLang === 'ja').map((x) => 'magazine-' + x.id),
             images: all('img, picture, svg, iframe, video, canvas, object, embed', box).length,
             inlineStyle: all('[style]', box).length,
             badges: all('.mag-group, .mag-group *', box).filter((n) => {
@@ -1301,12 +1312,26 @@ async function switchLang(page, lang) {
         ok(`magazines: three groups in order (solo, with members, as NiziU), each a labelled list ${tag}`, JSON.stringify(m.groups) === JSON.stringify(m.expectGroups) && m.groups.length === 3, JSON.stringify(m.groups));
         ok(`magazines: all ${m.total} entries are rendered once, as list items, newest first within each group ${tag}`, m.items.length === 17 && m.total === 17 && new Set(m.items.map((i) => i.id)).size === 17 && m.items.every((i) => i.known && i.li && i.inList && i.tabindex === '-1') && m.orderOk, JSON.stringify(m.items.filter((i) => !(i.known && i.li && i.inList)).map((i) => i.id)));
         ok(`magazines: every entry shows name, issue, date, form and text from data.js ${tag}`, m.items.every((i) => i.nameOk && i.issueOk && i.formOk && i.textOk && i.dateOk), JSON.stringify(m.items.filter((i) => !(i.nameOk && i.issueOk && i.formOk && i.textOk && i.dateOk)).map((i) => [i.id, i.nameOk, i.issueOk, i.formOk, i.textOk, i.dateOk])));
-        ok(`magazines: full entries have an h5 title and say "released"; index rows have no heading; the free magazine never says "released" ${tag}`,
-          m.items.filter((i) => i.group !== 'magazines-group').every((i) => i.heading === 'H5' && i.dateLine.includes(m.released))
-          && m.items.filter((i) => i.group === 'magazines-group').every((i) => i.heading === '')
-          && m.items.filter((i) => i.id === 'magazine-chfiles-2021-12').length === 1
-          && m.items.filter((i) => i.id === 'magazine-chfiles-2021-12').every((i) => !/発売|發售/.test(i.dateLine) && /配布開始|開始發放/.test(i.dateLine)),
+        ok(`magazines: full entries have an h5 title and say "released"; index rows have no heading and show the date alone ${tag}`,
+          m.items.filter((i) => i.group !== 'magazines-group').every((i) => i.heading === 'H5' && (i.dateOnly ? i.dateLine === i.dateText : i.dateLine.includes(m.released)))
+          && m.items.filter((i) => i.group === 'magazines-group').every((i) => i.heading === '' && i.dateLine === i.dateText),
           JSON.stringify(m.items.map((i) => [i.id, i.heading, i.dateLine]).slice(0, 4)));
+        // dateOnly（免費刊物 ch FILES）：日期那一行只有日期，不加「発売／發售」也不加「配布開始」
+        const only = m.items.filter((i) => i.dateOnly);
+        ok(`magazines: the free magazine (dateOnly) shows nothing but the date ${tag}`, only.length === 1 && only[0].id === 'magazine-chfiles-2021-12' && only.every((i) => i.dateOk && i.dateLine === i.dateText && !/発売|發售|配布|發放/.test(i.dateLine)), JSON.stringify(only.map((i) => [i.id, i.dateLine])));
+        ok(`magazines: the note above the NiziU list only states the order (no claim that every date is a release date) ${tag}`, !!m.more && m.more.note === m.expectNote && !/発売|發售/.test(m.more.note), JSON.stringify(m.more && m.more.note));
+        // 連結的無障礙名稱不重複（文字相同的來源靠雜誌名＋期別分辨）；同一筆裡看得到的文字也不重複
+        const names = m.items.flatMap((i) => i.names);
+        const dupNames = names.filter((n, idx) => names.indexOf(n) !== idx);
+        ok(`magazines: all ${names.length} links have distinct accessible names ${tag}`, names.length === 30 && dupNames.length === 0, JSON.stringify(dupNames.slice(0, 3)));
+        const dupVisible = m.items.filter((i) => new Set(i.links.map((l) => l.text)).size !== i.links.length).map((i) => i.id);
+        ok(`magazines: within one entry no two links show the same text (the two NAILEX pages can be told apart) ${tag}`, dupVisible.length === 0, JSON.stringify(dupVisible));
+        // 只給螢幕閱讀器的文字裡，日文（假名）一定在 lang="ja" 裡面；中文介面時日文雜誌名整個標 lang="ja"
+        const stray = m.items.flatMap((i) => (lang === 'zh' ? i.hiddenKana : []));
+        const jaMarked = m.items.filter((i) => m.jaNamed.includes(i.id));
+        ok(`magazines: Japanese inside the screen-reader-only link text is marked lang="ja" in the Chinese version ${tag}`,
+          stray.length === 0 && jaMarked.length >= 1 && jaMarked.every((i) => i.hiddenLang.length >= 1 && i.hiddenLang.every((h) => (lang === 'zh' ? /^ja:.+/.test(h) : h === ''))),
+          JSON.stringify({ stray: stray.slice(0, 3), marked: jaMarked.map((i) => i.hiddenLang) }));
         ok(`magazines: every entry links to its official page first, then its other sources ${tag}`, m.items.every((i) => i.links.length >= 1 && i.links.map((l) => l.href).join() === i.expected.join()), JSON.stringify(m.items.filter((i) => i.links.map((l) => l.href).join() !== i.expected.join()).map((i) => i.id)));
         ok(`magazines: links are plain https text links, new tab, rel="noopener noreferrer", named after the magazine for screen readers ${tag}`, m.items.every((i) => i.links.every((l) => /^https:\/\//.test(l.href) && l.target === '_blank' && /\bnoopener\b/.test(l.rel) && /\bnoreferrer\b/.test(l.rel) && l.cls === 'ext-link' && l.text.length > 2 && l.named && l.hint.length > 6)), JSON.stringify(m.items.flatMap((i) => i.links.filter((l) => !(l.target === '_blank' && l.named)).map((l) => [i.id, l.href])).slice(0, 3)));
         ok(`magazines: the NiziU list is collapsed by default behind a summary that says what it is and how many ${tag}`, !!m.more && !m.more.open && m.more.summary === m.expectSummary && /14/.test(m.more.summary) && m.more.rows === 14 && !m.more.rowVisible && m.more.note.length > 5, JSON.stringify(m.more));
@@ -1419,6 +1444,10 @@ async function switchLang(page, lang) {
         return { hash: location.hash, top: Math.round(b.top), covered: Math.round(covered), vh: window.innerHeight, active: document.activeElement === target, outline: getComputedStyle(target).outlineStyle };
       });
       ok(`timeline link: jumps to the magazine entry, below the fixed header, focus moves there without a ring @${width}`, jump.hash === '#magazine-nylon-2022-01-se' && jump.top >= jump.covered - 1 && jump.top < jump.vh * 0.6 && jump.active && jump.outline === 'none', JSON.stringify(jump));
+      // 跳過去之後，下一個 Tab 落在那一筆的第一個連結（不是回到年表，也不是頁面開頭）
+      await page.keyboard.press('Tab');
+      const tabbed = await page.evaluate(() => { const first = document.querySelector('#magazine-nylon-2022-01-se .entry__links a'); const a = document.activeElement; return { first: a === first, where: a.tagName + '.' + a.className + (a.closest('[id^="magazine-"]') ? ' in ' + a.closest('[id^="magazine-"]').id : ''), visible: a.matches(':focus-visible') }; });
+      ok(`timeline link: after the jump, the next Tab lands on that entry's first link @${width}`, tabbed.first && tabbed.visible, JSON.stringify(tabbed));
       await context.close();
 
       // 網址直接指到收合的一覧裡的某一筆：一覧會展開，那一筆看得見
@@ -1432,6 +1461,9 @@ async function switchLang(page, lang) {
       await second.page.waitForTimeout(1200);
       const later = await second.page.evaluate(() => { const t = document.getElementById('magazine-aera-2020-12-07'); const b = t.getBoundingClientRect(); return { open: document.querySelector('#magazines details').open, h: Math.round(b.height), top: Math.round(b.top), vh: window.innerHeight }; });
       ok(`magazines: the same works when the hash changes later @${width}`, later.open && later.h > 0 && later.top >= 0 && later.top < later.vh, JSON.stringify(later));
+      await second.page.keyboard.press('Tab');
+      const tabbed2 = await second.page.evaluate(() => { const first = document.querySelector('#magazine-aera-2020-12-07 .entry__links a'); const a = document.activeElement; return { first: a === first, where: a.tagName + '.' + a.className }; });
+      ok(`magazines: after a deep link into the opened list, the next Tab lands on that entry's first link @${width}`, tabbed2.first, JSON.stringify(tabbed2));
       ok(`magazines: deep links raise no console errors @${width}`, second.page.__errors.length === 0, JSON.stringify(second.page.__errors.slice(0, 3)));
       await second.context.close();
     }
@@ -1460,6 +1492,16 @@ async function switchLang(page, lang) {
         }
         await page.locator('#magazines').scrollIntoViewIfNeeded();
         await page.locator('#magazines').screenshot({ path: path.join(outDir, `magazines-open-${scheme}-${width}.png`) });
+        // 中文介面再跑一次（一覧維持展開）：語言標記（lang）與對比在中文版也要成立
+        if (axeSource) {
+          await page.evaluate(() => document.querySelector('.lang-switch__btn[data-lang="zh"]').click());
+          await page.waitForFunction(() => document.documentElement.lang === 'zh-Hant');
+          await page.waitForTimeout(200);
+          const zhOpen = await page.evaluate(() => document.querySelector('#magazines details').open);
+          const resZh = await page.evaluate(async () => { const r = await window.axe.run(document.querySelector('#works'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } }); return r.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, target: v.nodes[0] && v.nodes[0].target })); });
+          report.info[`axe_magazines_zh_${scheme}_${width}`] = resZh;
+          ok(`axe on the works section with the magazine list open, Chinese: no violations of any impact (${scheme} @${width})`, zhOpen && resZh.length === 0, JSON.stringify(resZh));
+        }
         await context.close();
       }
       ok(`magazines: dark mode uses its own colours for background, text and rules @${width}`, colors.light.bg !== colors.dark.bg && colors.light.title !== colors.dark.title && colors.light.line !== colors.dark.line, JSON.stringify(colors));

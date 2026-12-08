@@ -6,6 +6,10 @@
 //
 // 測試怎麼知道哪兩張牌是一對：和玩家一樣，把牌翻開之後才看它是哪張照片（讀翻開的牌上那張 <img> 的檔名）。
 // 正式的程式沒有為測試留任何後門：背面朝上的牌在畫面與 DOM 裡都沒有照片的線索（這支腳本也會檢查這一點）。
+//
+// 每一局的牌都是隨機洗的，所以這裡的檢查都不假設「哪兩張是不是一對」：
+// 需要錯配時用 makeMismatch() 一組一組翻到出現為止；連點的檢查只看不變量（未配對而翻開的牌不超過 2 張、
+// 回合數＝實際翻開第二張的次數、畫面上的數字和牌的狀態一致）。組數也不寫死：PAIRS＝data.js 的照片張數。
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -33,6 +37,10 @@ for (const src of DATA.games.memory.photos) {
   CAPTIONS.ja[id] = photo.alt_ja; CAPTIONS.zh[id] = photo.alt_zh;
 }
 const MISMATCH_MS = DATA.games.memory.mismatchMs;
+const PAIRS = PHOTO_IDS.length;          // 組數＝照片張數（預設 6；改 data.js 就會跟著變）
+const CARDS = PAIRS * 2;
+const of = (n) => `${n}／${PAIRS}`;      // 畫面上的「已配對 n／總組數」
+const colsFor = (width) => (width < 600 ? 3 : width < 1000 ? 4 : 6);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'";
 
 const report = { baseUrl, pass: [], fail: [], warn: [], info: {}, screenshots: [] };
@@ -68,7 +76,7 @@ async function newPage(browser, opts = {}) {
 async function openGames(browser, opts = {}) {
   const made = await newPage(browser, opts);
   await made.page.goto(gamesUrl, { waitUntil: 'load' });
-  await made.page.waitForFunction(() => document.querySelectorAll('.memory-card').length === 12, null, { timeout: 10000 });
+  await made.page.waitForFunction((n) => document.querySelectorAll('.memory-card').length === n, CARDS, { timeout: 10000 });
   if (opts.lang === 'zh') { await switchLang(made.page, 'zh'); }
   return made;
 }
@@ -90,12 +98,15 @@ function cardsState(page) {
 }
 function statusState(page) {
   return page.evaluate(() => {
-    const vis = (el) => !!el && !el.closest('[hidden]') && el.getBoundingClientRect().width > 0;
+    const vis = (el) => !!el && !el.closest('[hidden]') && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
     const text = (sel) => { const el = document.querySelector(sel); return el ? el.textContent.trim() : null; };
     return {
       pairs: text('#memory-pairs'), turns: text('#memory-turns'), live: text('#memory-live'),
       pairsShown: vis(document.querySelector('#memory-pairs')), doneShown: vis(document.querySelector('#memory-done')),
-      doneText: text('.memory-status__done-text'), doneTurns: text('#memory-done-turns'), restart: text('#memory-restart'),
+      doneText: text('.memory-done__text'), doneTurns: text('#memory-done-turns'), restart: text('#memory-restart'),
+      restartShown: vis(document.querySelector('#memory-restart')), restartPrimary: document.querySelector('#memory-restart').classList.contains('is-primary'),
+      footH: Math.round(document.querySelector('#memory-foot').getBoundingClientRect().height),
+      focus: document.activeElement ? (document.activeElement.id || (document.activeElement.classList.contains('memory-card') ? 'card' + Array.from(document.querySelectorAll('.memory-card')).indexOf(document.activeElement) : document.activeElement.tagName)) : null,
       blooms: document.querySelectorAll('#memory-blooms .bloom.is-on').length, bloomsTotal: document.querySelectorAll('#memory-blooms .bloom').length,
       errorShown: vis(document.querySelector('#memory-error')), lang: document.documentElement.lang,
     };
@@ -141,6 +152,47 @@ async function finish(page, order, flip, limit = 99) {
   }
   return turns;
 }
+/** 翻出一組「不同的兩張」：把還蓋著的牌兩張兩張翻，直到出現錯配；回傳 { a, b }（這時兩張都還翻開著）。
+    呼叫時不可以有翻開到一半的牌。整副牌剛好都是相鄰成對（機率極低）時會玩完，就重新開始再找。 */
+async function makeMismatch(page) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const cs = await cardsState(page);
+    const down = cs.map((c, i) => (!c.up && !c.matched ? i : -1)).filter((i) => i !== -1);
+    for (let k = 0; k + 1 < down.length; k += 2) {
+      const pa = await clickFlip(page, down[k]);
+      const pb = await clickFlip(page, down[k + 1]);
+      if (pa !== pb) { return { a: down[k], b: down[k + 1] }; }
+    }
+    await page.waitForTimeout(900);
+    await page.click('#memory-restart');
+  }
+  throw new Error('makeMismatch: no mismatch found');
+}
+/** 數「實際翻開了幾張」：看牌的 class 從沒有 is-up 變成有 is-up 的次數（程式接受了那一次翻牌才會發生）。
+    回合數應該等於這個次數除以 2 取整數（每翻開第二張算一回合）。 */
+function watchFlips(page) {
+  return page.evaluate(() => {
+    const board = document.querySelector('.memory-board');
+    window.__flipCount = 0;
+    const has = (v) => /(^|\s)is-up(\s|$)/.test(v || '');
+    // 每張牌：這一批紀錄的 oldValue 依序排好，最後接上現在的 class，數「沒有 is-up → 有 is-up」的次數
+    const eat = (records) => {
+      const byCard = new Map();
+      for (const r of records) {
+        if (r.type !== 'attributes' || !r.target.classList || !r.target.classList.contains('memory-card')) { continue; }
+        if (!byCard.has(r.target)) { byCard.set(r.target, []); }
+        byCard.get(r.target).push(has(r.oldValue));
+      }
+      byCard.forEach((olds, card) => {
+        const seq = olds.concat([card.classList.contains('is-up')]);
+        for (let i = 1; i < seq.length; i++) { if (!seq[i - 1] && seq[i]) { window.__flipCount++; } }
+      });
+    };
+    const mo = new MutationObserver(eat);
+    mo.observe(board, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    window.__readFlips = () => { eat(mo.takeRecords()); return window.__flipCount; };
+  });
+}
 async function shot(page, name) {
   const file = path.join(outDir, name + '.png');
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -173,15 +225,31 @@ async function runAxe(page, name) {
           const rows = new Set(rects.map((r) => Math.round(r.top))).size;
           const board = document.querySelector('.memory-board').getBoundingClientRect();
           const status = document.querySelector('.memory-status').getBoundingClientRect();
-          const restart = document.querySelector('#memory-restart').getBoundingClientRect();
+          const restart = document.querySelector('#memory-restart');
           const langBtn = document.querySelector('.lang-switch').getBoundingClientRect();
+          const top = (sel) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().top + window.scrollY) : null; };
+          const rowTops = Array.from(new Set(rects.map((r) => Math.round(r.top)))).sort((a, b) => a - b);
+          const game = document.querySelector('.game');
+          const hint = document.querySelector('.game__hint');
           return {
             sw: document.documentElement.scrollWidth, iw: window.innerWidth, bodyOverflowX: getComputedStyle(document.body).overflowX,
             n: cards.length, allButtons: cards.every((c) => c.tagName === 'BUTTON' && c.type === 'button'), cols, rows,
             minW: Math.min(...rects.map((r) => r.width)), minH: Math.min(...rects.map((r) => r.height)),
             ratio: rects.map((r) => r.width / r.height),
             boardH: Math.round(board.height), statusToBoardBottom: Math.round(board.bottom - status.top), vh: window.innerHeight,
-            restartH: Math.round(restart.height), restartRight: Math.round(restart.right), langRight: Math.round(langBtn.right),
+            statusToSecondRowBottom: Math.round((rowTops[Math.min(1, rowTops.length - 1)] + rects[0].height) - status.top),
+            statusH: Math.round(status.height), statusRows: new Set(Array.from(document.querySelectorAll('.memory-status > *')).filter((el) => el.getBoundingClientRect().height > 0).map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2))).size,
+            statusCenters: Array.from(document.querySelectorAll('.memory-status > *')).filter((el) => el.getBoundingClientRect().height > 0).map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)),
+            boardTop: Math.round(board.top + window.scrollY), boardRight: Math.round(board.right),
+            order: [top('h1'), top('.game h2'), top('.game__rule'), top('.memory-status'), top('.memory-board')],
+            lead: document.querySelectorAll('.games__lead, [data-ui="gamesLead"]').length,
+            gameBg: getComputedStyle(game).backgroundColor, gameBorder: getComputedStyle(game).borderTopWidth, gameShadow: getComputedStyle(game).boxShadow,
+            boardBg: getComputedStyle(document.querySelector('.memory-board')).backgroundColor, boardBorder: getComputedStyle(document.querySelector('.memory-board')).borderTopWidth,
+            mainCols: getComputedStyle(game).display,
+            restartHidden: restart.hidden && restart.getBoundingClientRect().height === 0, footH: Math.round(document.querySelector('#memory-foot').getBoundingClientRect().height),
+            boardToBack: Math.round(document.querySelector('.games__back').getBoundingClientRect().top - board.bottom),
+            hintShown: hint.getBoundingClientRect().height > 2, finePointer: window.matchMedia('(hover: hover) and (pointer: fine)').matches,
+            langRight: Math.round(langBtn.right),
             h1: document.querySelector('h1').textContent, h2: document.querySelector('.game h2').textContent, h1s: document.querySelectorAll('h1').length,
             rule: document.querySelector('.game__rule').textContent, title: document.title, lang: document.documentElement.lang,
             back: (document.querySelector('.games__back a') || {}).getAttribute ? document.querySelector('.games__back a').getAttribute('href') : null,
@@ -192,12 +260,20 @@ async function runAxe(page, name) {
         });
         ok(`no horizontal overflow @${width} (${lang})`, m.sw <= m.iw, JSON.stringify({ sw: m.sw, iw: m.iw }));
         ok(`layout fits without hiding overflow on body @${width} (${lang})`, m.bodyOverflowX === 'visible', m.bodyOverflowX);
-        ok(`12 cards, every card is a <button type="button"> @${width} (${lang})`, m.n === 12 && m.allButtons, JSON.stringify({ n: m.n, b: m.allButtons }));
-        ok(`grid is ${width < 560 ? '3×4' : '4×3'} @${width} (${lang})`, width < 560 ? (m.cols === 3 && m.rows === 4) : (m.cols === 4 && m.rows === 3), `${m.cols}×${m.rows}`);
+        ok(`${CARDS} cards, every card is a <button type="button"> @${width} (${lang})`, m.n === CARDS && m.allButtons, JSON.stringify({ n: m.n, b: m.allButtons }));
+        const wantCols = colsFor(width); const wantRows = Math.ceil(CARDS / wantCols);
+        ok(`grid is ${wantCols} columns × ${wantRows} rows @${width} (${lang})`, m.cols === wantCols && m.rows === wantRows, `${m.cols}×${m.rows}`);
+        ok(`page reads top to bottom: page title → game title → rule → status → cards; no lead paragraph @${width} (${lang})`, m.order.every((y, i) => y !== null && (i === 0 || y > m.order[i - 1])) && m.lead === 0, JSON.stringify({ order: m.order, lead: m.lead }));
+        ok(`cards sit directly on the page background: no band, card, frame or shadow around the game; not a two-column layout @${width} (${lang})`, m.gameBg === 'rgba(0, 0, 0, 0)' && m.boardBg === 'rgba(0, 0, 0, 0)' && m.gameBorder === '0px' && m.boardBorder === '0px' && m.gameShadow === 'none' && m.mainCols === 'block', JSON.stringify({ g: m.gameBg, b: m.boardBg, d: m.mainCols }));
+        if (PAIRS <= 6) { ok(`status (blooms, pairs, turns) is a single row @${width} (${lang})`, m.statusRows === 1 && m.statusH <= 34, JSON.stringify({ rows: m.statusCenters, h: m.statusH })); }
+        ok(`before the first flip there is no restart button and no space kept for it @${width} (${lang})`, m.restartHidden && m.footH === 0 && m.boardToBack <= 40, JSON.stringify({ hidden: m.restartHidden, footH: m.footH, gap: m.boardToBack }));
+        ok(`keyboard hint is visible only with mouse + keyboard (hover and fine pointer) @${width} (${lang})`, m.hintShown === m.finePointer, JSON.stringify({ shown: m.hintShown, fine: m.finePointer }));
+        if (width === 375) { ok(`the board starts within 380px of the top @375×812 even with the keyboard hint showing (${lang})`, m.boardTop <= 380, String(m.boardTop)); report.info[`boardTop 375 ${lang} (hint ${m.hintShown ? 'shown' : 'hidden'})`] = m.boardTop; }
+        report.info[`layout ${width} ${lang}`] = { cols: m.cols, rows: m.rows, card: `${Math.round(m.minW)}×${Math.round(m.minH)}`, boardTop: m.boardTop };
         ok(`cards are large enough to see and tap (>= 88×110) @${width} (${lang})`, m.minW >= 88 && m.minH >= 110, `${Math.round(m.minW)}×${Math.round(m.minH)}`);
         ok(`cards are 4:5 like the photos @${width} (${lang})`, m.ratio.every((r) => Math.abs(r - 0.8) < 0.01), JSON.stringify(m.ratio.slice(0, 2)));
-        ok(`status row and the whole board fit in one screen @${width} (${lang})`, m.statusToBoardBottom <= m.vh, JSON.stringify({ need: m.statusToBoardBottom, vh: m.vh }));
-        ok(`restart button is at least 40px tall and inside the viewport @${width} (${lang})`, m.restartH >= 40 && m.restartRight <= m.iw, JSON.stringify({ h: m.restartH, r: m.restartRight }));
+        if (PAIRS <= 6) { ok(`status row and the whole board fit in one screen @${width} (${lang})`, m.statusToBoardBottom <= m.vh, JSON.stringify({ need: m.statusToBoardBottom, vh: m.vh })); }
+        ok(`cards are not so large that two rows no longer fit on one screen @${width} (${lang})`, m.statusToSecondRowBottom <= m.vh, JSON.stringify({ need: m.statusToSecondRowBottom, vh: m.vh }));
         ok(`language switch sits at the right edge of the header @${width} (${lang})`, m.langRight >= Math.min(m.iw, 1080 + (m.iw - 1080) / 2) - 40, String(m.langRight));
         ok(`page title, game title and rule come from data.js @${width} (${lang})`, m.h1 === UI.gamesTitle[lang] && m.h2 === UI.memoryTitle[lang] && m.rule === UI.memoryRule[lang] && m.title === UI.gamesDocTitle[lang] && m.h1s === 1, JSON.stringify({ h1: m.h1, h2: m.h2, rule: m.rule, title: m.title }));
         ok(`html lang follows the language @${width} (${lang})`, m.lang === (lang === 'zh' ? 'zh-Hant' : 'ja'), m.lang);
@@ -239,7 +315,7 @@ async function runAxe(page, name) {
       ok('no request leaves the site while loading and playing a whole game', external.length === 0, JSON.stringify(external));
       ok('only event photos are requested (no call-* screenshots, no full-size originals)', requests.every((u) => !/call-\d|-full\.webp|-1024\.webp/.test(u)) && requests.some((u) => /ayaka-\d\d-480\.webp/.test(u)), JSON.stringify(requests.filter((u) => /photos\//.test(u)).map((u) => u.split('/').pop())));
       const requestedPhotos = Array.from(new Set(requests.map((u) => (u.match(/photos\/ayaka-(\d\d)/) || [])[1]).filter(Boolean))).sort();
-      ok('exactly the 6 configured photos are requested', JSON.stringify(requestedPhotos) === JSON.stringify(PHOTO_IDS.slice().sort()), JSON.stringify(requestedPhotos));
+      ok(`exactly the ${PAIRS} configured photos are requested`, JSON.stringify(requestedPhotos) === JSON.stringify(PHOTO_IDS.slice().sort()), JSON.stringify(requestedPhotos));
       const violations = await page.evaluate(() => window.__cspViolations);
       ok('no CSP violations during a whole game', violations.length === 0, JSON.stringify(violations));
       ok('no console errors or warnings during a whole game', page.__errors.length === 0, JSON.stringify(page.__errors));
@@ -266,21 +342,21 @@ async function runAxe(page, name) {
           downLabelsWithCaption: down.filter((b) => captions.some((c) => (b.getAttribute('aria-label') || '').includes(c))).length,
           downText: down.map((b) => b.textContent.trim()).filter(Boolean).length,
           distinctDownMarkup: new Set(down.map(sig)).size,
-          photoInHtml: /ayaka-\d\d/.test(html) && down.length === 12,
+          photoInHtml: /ayaka-\d\d/.test(html),
           down: down.length,
           bg: new Set(down.map((b) => getComputedStyle(b.querySelector('.memory-card__back')).backgroundColor)).size,
         };
       }, Object.values(CAPTIONS.ja).concat(Object.values(CAPTIONS.zh)));
       const l0 = await leak();
-      ok('face-down cards carry no photo, caption, data-* or id in the DOM at the start', l0.down === 12 && l0.imgsInDown === 0 && l0.dataAttrs === 0 && l0.downLabelsWithCaption === 0 && l0.downText === 0 && !l0.photoInHtml, JSON.stringify(l0));
+      ok('face-down cards carry no photo, caption, data-* or id in the DOM at the start', l0.down === CARDS && l0.imgsInDown === 0 && l0.dataAttrs === 0 && l0.downLabelsWithCaption === 0 && l0.downText === 0 && !l0.photoInHtml, JSON.stringify(l0));
       ok('all face-down cards have identical markup (apart from "card N") and the same back colour', l0.distinctDownMarkup === 1 && l0.bg === 1, JSON.stringify(l0));
       const tilts = await page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).map((b) => getComputedStyle(b).getPropertyValue('--g-tilt').trim()));
       const first = await clickFlip(page, 0);
       const s1 = await cardsState(page);
       ok('after flipping one card, only that card has a photo in the DOM', s1[0].imgs === 1 && s1.filter((c) => c.imgs > 0).length === 1 && PHOTO_IDS.includes(first), JSON.stringify(s1.map((c) => c.imgs)));
-      // 找一組錯配，等它翻回去
-      let second = await clickFlip(page, 1);
-      if (second === first) { await clickFlip(page, 2); const third = await clickFlip(page, 3); report.info.leakNote = 'first two cards matched; used cards 2 and 3 (' + third + ')'; }
+      // 再翻一張：不論是不是一對，等翻開而未配對的牌都翻回去（剛好是一對時就再翻出一組錯配）
+      const second = await clickFlip(page, 1);
+      if (second === first) { await makeMismatch(page); }
       await waitBack(page);
       await page.waitForTimeout(700);   // 翻回去的動畫結束後，照片才從頁面拿掉
       const l1 = await leak();
@@ -297,7 +373,7 @@ async function runAxe(page, name) {
     for (const width of [375, 1280]) {
       const { context, page } = await openGames(browser, { width });
       const s0 = await statusState(page);
-      ok(`start: 0／6 pairs, 0 turns, 6 empty blooms, no completion message, live region empty @${width}`, s0.pairs === '0／6' && s0.turns === '0' && s0.blooms === 0 && s0.bloomsTotal === 6 && !s0.doneShown && s0.live === '' && !s0.errorShown, JSON.stringify(s0));
+      ok(`start: ${of(0)} pairs, 0 turns, ${PAIRS} empty blooms, no completion message, no restart button, live region empty @${width}`, s0.pairs === of(0) && s0.turns === '0' && s0.blooms === 0 && s0.bloomsTotal === PAIRS && !s0.doneShown && !s0.restartShown && s0.live === '' && !s0.errorShown, JSON.stringify(s0));
       const liveAttrs = await page.evaluate(() => { const el = document.querySelector('#memory-live'); const st = document.querySelector('#memory-status'); return { live: el.getAttribute('aria-live'), role: el.getAttribute('role'), statusLive: st.getAttribute('aria-live'), nested: !!st.querySelector('[aria-live]'), liveCount: document.querySelectorAll('main [aria-live]').length }; });
       ok(`one polite live region; the visible status is not announced twice @${width}`, liveAttrs.live === 'polite' && liveAttrs.role === 'status' && !liveAttrs.statusLive && !liveAttrs.nested && liveAttrs.liveCount === 1, JSON.stringify(liveAttrs));
 
@@ -306,50 +382,88 @@ async function runAxe(page, name) {
       let st = await statusState(page);
       let cs = await cardsState(page);
       ok(`first card: face up, labelled with its photo, announced by caption only; no turn counted yet @${width}`, cs[0].up && !cs[0].matched && cs[0].label === UI.memoryCardUp.ja.replace('{n}', '1').replace('{caption}', CAPTIONS.ja[p0]) && st.live === CAPTIONS.ja[p0] && st.turns === '0', JSON.stringify({ c: cs[0], st }));
+      const boardTopNow = await page.evaluate(() => Math.round(document.querySelector('.memory-board').getBoundingClientRect().top + window.scrollY));
+      const restartBox = await page.evaluate(() => { const r = document.querySelector('#memory-restart').getBoundingClientRect(); const b = document.querySelector('.memory-board').getBoundingClientRect(); return { h: Math.round(r.height), below: r.top >= b.bottom, right: Math.round(r.right), iw: window.innerWidth }; });
+      const boardTop0 = report.info[`layout ${width} ja`].boardTop;
+      ok(`after the first flip the restart button appears below the cards (>= 40px tall, quiet style) and the cards do not move @${width}`, st.restartShown && !st.restartPrimary && st.restart === UI.memoryRestart.ja && restartBox.h >= 40 && restartBox.below && restartBox.right <= restartBox.iw && boardTopNow === boardTop0, JSON.stringify({ st: st.restartShown, restartBox, boardTopNow, boardTop0 }));
       // 把其餘的翻完（從第二張繼續）
       const order = [p0];
       order[1] = await clickFlip(page, 1);
       st = await statusState(page);
       if (order[0] === order[1]) {
-        ok(`second card (same photo): announced as a match @${width}`, st.live === UI.memorySayMatch.ja.replace('{caption}', CAPTIONS.ja[order[1]]).replace('{matched}', '1').replace('{total}', '6') && st.pairs === '1／6' && st.turns === '1', JSON.stringify(st));
+        ok(`second card (same photo): announced as a match @${width}`, st.live === UI.memorySayMatch.ja.replace('{caption}', CAPTIONS.ja[order[1]]).replace('{matched}', '1').replace('{total}', String(PAIRS)) && st.pairs === of(1) && st.turns === '1', JSON.stringify(st));
+        // （兩種情況的檢查數目相同，總數才不會隨洗牌結果變動）
+        await page.waitForTimeout(MISMATCH_MS + 300);
+        const kept = await cardsState(page); const st2 = await statusState(page);
+        ok(`a matched pair stays face up after the mismatch delay and is not announced again @${width}`, kept[0].up && kept[0].matched && kept[1].up && kept[1].matched && st2.live === st.live, st2.live);
       } else {
-        ok(`second card (different photo): announced as a miss, one turn counted, no pair @${width}`, st.live === UI.memorySayMiss.ja.replace('{caption}', CAPTIONS.ja[order[1]]) && st.pairs === '0／6' && st.turns === '1', JSON.stringify(st));
+        ok(`second card (different photo): announced as a miss, one turn counted, no pair @${width}`, st.live === UI.memorySayMiss.ja.replace('{caption}', CAPTIONS.ja[order[1]]) && st.pairs === of(0) && st.turns === '1', JSON.stringify(st));
         await waitBack(page);
         const st2 = await statusState(page);
         ok(`flipping back is not announced again @${width}`, st2.live === st.live, st2.live);
       }
       let natural = order[0] === order[1] ? 1 : 0;
-      for (let i = 2; i < 12; i += 2) {
+      for (let i = 2; i < CARDS; i += 2) {
         order[i] = await clickFlip(page, i);
         order[i + 1] = await clickFlip(page, i + 1);
         if (order[i] === order[i + 1]) { natural++; } else { await waitBack(page); }
       }
       const counts = {};
       order.forEach((p) => { counts[p] = (counts[p] || 0) + 1; });
-      ok(`the deck has each of the 6 configured photos exactly twice @${width}`, Object.keys(counts).sort().join() === PHOTO_IDS.slice().sort().join() && Object.values(counts).every((n) => n === 2), JSON.stringify(order));
+      ok(`the deck has each of the ${PAIRS} configured photos exactly twice @${width}`, Object.keys(counts).sort().join() === PHOTO_IDS.slice().sort().join() && Object.values(counts).every((n) => n === 2), JSON.stringify(order));
       st = await statusState(page);
-      ok(`after turning over all 12 once: 6 turns, ${natural} pair(s) @${width}`, st.turns === '6' && st.pairs === `${natural}／6` && st.blooms === natural, JSON.stringify(st));
+      ok(`after turning over all ${CARDS} once: ${PAIRS} turns, as many pairs and blooms as happened to match @${width}`, st.turns === String(PAIRS) && st.pairs === of(natural) && st.blooms === natural, JSON.stringify({ st, natural }));
 
       // 配到剩最後一組之前，看一次「配對成功」的畫面
       const before = natural;
       const used = await finish(page, order, clickFlip, 1);
       st = await statusState(page);
       cs = await cardsState(page);
-      if (before < 6 && used === 1) {
+      {
+        // 這時已配對 before + used 組（自然配到的＋剛才照記下的位置配的那一組）；全部剛好都自然配完時 used 是 0
+        const pairsNow = before + used;
         const matchedNow = cs.filter((c) => c.matched);
-        ok(`a match: both cards stay face up, marked matched (label + aria-disabled), a bloom opens @${width}`, matchedNow.length === (before + 1) * 2 && matchedNow.every((c) => c.up && c.disabled === 'true' && c.label.endsWith('（そろいました）') && c.imgs === 1) && st.blooms === before + 1 && st.pairs === `${before + 1}／6`, JSON.stringify({ st, n: matchedNow.length }));
+        ok(`matched cards stay face up, marked matched (label + aria-disabled); one bloom per pair @${width}`, matchedNow.length === pairsNow * 2 && matchedNow.every((c) => c.up && c.disabled === 'true' && c.label.endsWith('（そろいました）') && c.imgs === 1) && st.blooms === pairsNow && st.pairs === of(pairsNow), JSON.stringify({ st, n: matchedNow.length, pairsNow }));
+        if (pairsNow < PAIRS) {
+          await page.waitForTimeout(800);   // 小花在牌翻好之後才出現
+          const mark = await page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).map((btn) => {
+            const badge = btn.querySelector('.memory-card__badge'); const b = btn.getBoundingClientRect(); const s = getComputedStyle(btn);
+            const after = getComputedStyle(btn, '::after'); const before = getComputedStyle(btn, '::before');
+            const r = badge ? badge.getBoundingClientRect() : null;
+            return {
+              matched: btn.classList.contains('is-matched'), badges: btn.querySelectorAll('.memory-card__badge').length,
+              opacity: badge ? getComputedStyle(badge).opacity : null, fill: badge ? getComputedStyle(badge).getPropertyValue('--bloom-fill').trim() : null,
+              inCorner: r ? (r.left >= b.left + b.width / 2 && r.top >= b.top + b.height / 2 && r.right <= b.right && r.bottom <= b.bottom) : null,
+              size: r ? Math.round(r.width) : 0,
+              frame: s.boxShadow !== 'none' || s.borderTopWidth !== '0px' || (after.content !== 'none' && after.content !== 'normal') || (before.content !== 'none' && before.content !== 'normal'),
+            };
+          }));
+          const mm = mark.filter((c) => c.matched); const um = mark.filter((c) => !c.matched);
+          ok(`while playing: each matched card has one small bloom in its bottom-right corner in the pair's colour, and no frame (no box-shadow, border or pseudo-element); unmatched cards have none @${width}`, mm.length === pairsNow * 2 && mm.every((c) => c.badges === 1 && c.opacity === '1' && c.inCorner && c.size >= 20 && c.size <= 32 && /^#/.test(c.fill) && !c.frame) && um.every((c) => c.badges === 0 && !c.frame), JSON.stringify(mark.filter((c) => c.matched).slice(0, 2)));
+        } else {
+          ok(`while playing: matched-card bloom check skipped — every pair happened to match on the first pass (the finished-state check below still runs) @${width}`, true);
+        }
       }
       const more = await finish(page, order, clickFlip);
-      const expectedTurns = 6 + used + more;
+      const expectedTurns = PAIRS + used + more;
       await page.waitForTimeout(900);
       st = await statusState(page);
       cs = await cardsState(page);
-      ok(`finished: completion message, turn count and restart button match data.js exactly @${width}`, st.doneShown && st.doneText === UI.memoryDone.ja && st.doneTurns === UI.memoryDoneTurns.ja.replace('{turns}', String(expectedTurns)) && st.restart === UI.memoryRestart.ja && !st.pairsShown && st.blooms === 6, JSON.stringify(st));
+      ok(`finished: completion message, turn count and restart button (now the primary button) match data.js exactly; all ${PAIRS} blooms open @${width}`, st.doneShown && st.doneText === UI.memoryDone.ja && st.doneTurns === UI.memoryDoneTurns.ja.replace('{turns}', String(expectedTurns)) && st.restart === UI.memoryRestart.ja && st.restartShown && st.restartPrimary && !st.pairsShown && st.blooms === PAIRS, JSON.stringify(st));
       ok(`finished: turns counted correctly (${expectedTurns}) @${width}`, st.turns === String(expectedTurns), st.turns);
       ok(`finished: the live region announces completion once, with the turn count @${width}`, st.live.includes(UI.memoryDone.ja) && st.live.includes(String(expectedTurns)), st.live);
-      ok(`finished: all 12 cards stay face up and say which photo they are and that they are matched @${width}`, cs.every((c, i) => c.up && c.matched && c.photo === order[i] && c.label === UI.memoryCardMatched.ja.replace('{n}', String(i + 1)).replace('{caption}', CAPTIONS.ja[order[i]])), JSON.stringify(cs.map((c) => c.label)));
-      const focusAfter = await page.evaluate(() => ({ id: document.activeElement && document.activeElement.id, describedby: document.activeElement && document.activeElement.getAttribute('aria-describedby'), statusTop: Math.round(document.querySelector('#memory-status').getBoundingClientRect().top), vh: window.innerHeight }));
-      ok(`finished: focus moves to the restart button (described by the completion message) and the message is on screen @${width}`, focusAfter.id === 'memory-restart' && focusAfter.describedby === 'memory-done' && focusAfter.statusTop >= 0 && focusAfter.statusTop < focusAfter.vh, JSON.stringify(focusAfter));
+      ok(`finished: all ${CARDS} cards stay face up and say which photo they are and that they are matched @${width}`, cs.every((c, i) => c.up && c.matched && c.photo === order[i] && c.label === UI.memoryCardMatched.ja.replace('{n}', String(i + 1)).replace('{caption}', CAPTIONS.ja[order[i]])), JSON.stringify(cs.map((c) => c.label)));
+      const focusAfter = await page.evaluate(() => { const d = document.querySelector('#memory-done').getBoundingClientRect(); const r = document.querySelector('#memory-restart').getBoundingClientRect(); const b = document.querySelector('.memory-board').getBoundingClientRect(); return { id: document.activeElement && document.activeElement.id, describedby: document.activeElement && document.activeElement.getAttribute('aria-describedby'), doneTop: Math.round(d.top), restartBottom: Math.round(r.bottom), vh: window.innerHeight, below: d.top >= b.bottom, boardTop: Math.round(b.top + window.scrollY) }; });
+      ok(`finished: focus moves to the restart button (described by the completion message); message and button are below the cards and on screen; the cards did not move @${width}`, focusAfter.id === 'memory-restart' && focusAfter.describedby === 'memory-done' && focusAfter.below && focusAfter.doneTop >= 0 && focusAfter.restartBottom <= focusAfter.vh && focusAfter.boardTop === boardTop0, JSON.stringify(focusAfter));
+      // 完成後牌上只剩照片：小花淡出，沒有任何外框
+      await page.waitForTimeout(1000);
+      const album = await page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).map((btn) => {
+        const badge = btn.querySelector('.memory-card__badge'); const s = getComputedStyle(btn); const after = getComputedStyle(btn, '::after'); const before = getComputedStyle(btn, '::before');
+        const inner = getComputedStyle(btn.querySelector('.memory-card__inner')); const face = getComputedStyle(btn.querySelector('.memory-card__face'));
+        return { badgeOpacity: badge ? getComputedStyle(badge).opacity : '0', shadow: s.boxShadow, border: s.borderTopWidth, after: after.content, before: before.content, innerShadow: inner.boxShadow, faceShadow: face.boxShadow, faceBorder: face.borderTopWidth, focused: btn === document.activeElement };
+      }));
+      const plain = (c) => c.badgeOpacity === '0' && c.shadow === 'none' && c.border === '0px' && (c.after === 'none' || c.after === 'normal') && (c.before === 'none' || c.before === 'normal') && c.innerShadow === 'none' && c.faceShadow === 'none' && c.faceBorder === '0px';
+      ok(`finished: the cards show only the photos — every little bloom has faded out and no card has a frame (box-shadow, border, pseudo-element) @${width}`, album.length === CARDS && album.every(plain), JSON.stringify(album.filter((c) => !plain(c)).slice(0, 2)));
       // 照片完整：整張照片都在牌裡（牌與照片同比例，object-fit 不會裁到），而且真的載入了
       const crop = await page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).map((btn) => {
         const img = btn.querySelector('img'); const r = img.getBoundingClientRect(); const b = btn.getBoundingClientRect();
@@ -374,12 +488,9 @@ async function runAxe(page, name) {
     // ---------- 4. 錯配：停留約一秒後翻回；等待期間點第三張沒有反應 ----------
     {
       const { context, page } = await openGames(browser, { width: 375 });
-      let a = 0, b = 1;
-      let pa = await clickFlip(page, a), pb = await clickFlip(page, b);
-      if (pa === pb) { a = 2; b = 3; pa = await clickFlip(page, a); pb = await clickFlip(page, b); }
-      if (pa === pb) { a = 4; b = 5; pa = await clickFlip(page, a); pb = await clickFlip(page, b); }
+      const { a, b } = await makeMismatch(page);
       const t0 = Date.now();
-      const third = [6, 7, 8].find((i) => i !== a && i !== b);
+      const third = (await cardsState(page)).findIndex((c, i) => !c.up && !c.matched && i !== a && i !== b);
       await page.locator('.memory-card').nth(third).click();
       await page.locator('.memory-card').nth(a).click();   // 翻開中的牌再點一次
       const during = await cardsState(page);
@@ -401,33 +512,49 @@ async function runAxe(page, name) {
     // ---------- 5. 快速連點、重複點同一張 ----------
     {
       const { context, page } = await openGames(browser, { width: 375 });
+      await watchFlips(page);
+      const flips = () => page.evaluate(() => window.__readFlips());
+      // 狀態自洽：未配對而翻開的牌不超過 2 張；已配對的張數是偶數；畫面上的組數、花的數目和已配對的牌一致；
+      // 回合數＝實際翻開第二張的次數（翻開的總次數除以 2 取整數）
+      const selfConsistent = (list, st, flipCount) => {
+        const up = list.filter((c) => c.up && !c.matched).length; const matched = list.filter((c) => c.matched).length;
+        return up <= 2 && matched % 2 === 0 && st.pairs === of(matched / 2) && st.blooms === matched / 2 && Number(st.turns) === Math.floor(flipCount / 2) && list.filter((c) => c.matched).every((c) => c.up);
+      };
       await page.locator('.memory-card').nth(4).dblclick();
       let cs = await cardsState(page); let st = await statusState(page);
       ok('double-click on one card: it is just the first card (not matched with itself, no turn)', cs[4].up && !cs[4].matched && cs.filter((c) => c.up).length === 1 && st.turns === '0', JSON.stringify(st));
       for (let i = 0; i < 6; i++) { await page.locator('.memory-card').nth(4).click({ delay: 0 }); }
       st = await statusState(page);
-      ok('clicking the same card 6 more times: still one card up, 0 turns', (await cardsState(page)).filter((c) => c.up).length === 1 && st.turns === '0', JSON.stringify(st));
-      // 同一瞬間把 12 張都按下去（比任何手指都快）
+      ok('clicking the same card 6 more times: still one card up, 0 turns, exactly one flip happened', (await cardsState(page)).filter((c) => c.up).length === 1 && st.turns === '0' && (await flips()) === 1, JSON.stringify(st));
+      // 同一瞬間把每一張都按下去兩輪（比任何手指都快）。不假設哪幾張是一對：只看不變量。
+      // 這一瞬間裡計時器不會跑，所以一旦翻出錯配，後面的點擊都會被忽略：
+      // 結束時如果有 2 張未配對的牌翻開著，回合數＝已配對組數＋1；否則回合數＝已配對組數。
       await page.evaluate(() => { document.querySelectorAll('.memory-card').forEach((b) => b.click()); document.querySelectorAll('.memory-card').forEach((b) => b.click()); });
       cs = await cardsState(page); st = await statusState(page);
-      const upNow = cs.filter((c) => c.up).length;
-      const consistent = (list) => { const up = list.filter((c) => c.up && !c.matched).length; const matched = list.filter((c) => c.matched).length; return up <= 2 && matched % 2 === 0; };
-      ok('pressing all 12 cards in the same instant: state stays consistent (never more than two unmatched cards face up)', consistent(cs) && Number(st.turns) >= 1 && upNow <= 12, JSON.stringify({ up: cs.map((c) => (c.matched ? 'M' : c.up ? 'U' : '-')).join(''), st }));
-      // 連續 40 次亂點，中間不等待
+      let flipCount = await flips();
+      const snap = (list) => list.map((c) => (c.matched ? 'M' : c.up ? 'U' : '-')).join('');
+      const upNow = cs.filter((c) => c.up && !c.matched).length; const pairsNow = cs.filter((c) => c.matched).length / 2;
+      ok(`pressing all ${CARDS} cards twice in the same instant: at most two unmatched cards face up; counters agree with the cards; turns = flips ÷ 2`, selfConsistent(cs, st, flipCount) && Number(st.turns) === pairsNow + (upNow === 2 ? 1 : 0) && Number(st.turns) >= 1, JSON.stringify({ cards: snap(cs), st: { pairs: st.pairs, turns: st.turns, blooms: st.blooms }, flipCount }));
+      // 連續 40 次亂點，中間不等待（計時器可能在中途把錯配的牌翻回去）；每 5 次檢查一次不變量
+      let rapidOk = true; let rapidDetail = '';
       for (let i = 0; i < 40; i++) {
-        await page.evaluate((n) => document.querySelectorAll('.memory-card')[n].click(), (i * 7) % 12);
-        if (i % 5 === 0) { const now = await cardsState(page); if (!consistent(now)) { ok('rapid random clicks keep the state consistent', false, JSON.stringify(now)); break; } }
+        await page.evaluate((n) => document.querySelectorAll('.memory-card')[n].click(), (i * 7) % CARDS);
+        if (i % 5 === 0) {
+          const snapshot = await page.evaluate(() => ({ flips: window.__readFlips(), turns: document.querySelector('#memory-turns').textContent, pairs: document.querySelector('#memory-pairs').textContent, blooms: document.querySelectorAll('#memory-blooms .bloom.is-on').length, cards: Array.from(document.querySelectorAll('.memory-card')).map((b) => ({ up: b.classList.contains('is-up'), matched: b.classList.contains('is-matched') })) }));
+          if (!selfConsistent(snapshot.cards, snapshot, snapshot.flips)) { rapidOk = false; rapidDetail = JSON.stringify({ i, cards: snap(snapshot.cards), turns: snapshot.turns, pairs: snapshot.pairs, flips: snapshot.flips }); break; }
+        }
       }
+      ok('rapid random clicks keep the state consistent at every check', rapidOk, rapidDetail);
       await page.waitForTimeout(MISMATCH_MS + 700);
-      cs = await cardsState(page); st = await statusState(page);
-      const matchedPairs = cs.filter((c) => c.matched).length / 2;
-      ok('after rapid random clicks: counters agree with the cards; unmatched cards hold no photo', consistent(cs) && st.pairs === `${matchedPairs}／6` && st.blooms === matchedPairs && cs.filter((c) => !c.up).every((c) => c.imgs === 0), JSON.stringify({ st, cards: cs.map((c) => (c.matched ? 'M' : c.up ? 'U' : '-')).join('') }));
+      cs = await cardsState(page); st = await statusState(page); flipCount = await flips();
+      const openNow = cs.filter((c) => c.up && !c.matched).length;
+      ok('after rapid random clicks settle: counters agree with the cards; turns = flips ÷ 2; at most one card left open; face-down cards hold no photo', selfConsistent(cs, st, flipCount) && openNow <= 1 && openNow === flipCount % 2 && cs.filter((c) => !c.up).every((c) => c.imgs === 0), JSON.stringify({ st: { pairs: st.pairs, turns: st.turns, blooms: st.blooms }, flipCount, cards: snap(cs) }));
       // 之後還能正常玩完
       const up = cs.findIndex((c) => c.up && !c.matched);
       if (up !== -1) { const other = cs.findIndex((c, i) => !c.up && i !== up); await clickFlip(page, other); await page.waitForTimeout(MISMATCH_MS + 700); }
       const order = [];
       const now = await cardsState(page);
-      for (let i = 0; i < 12; i++) { if (now[i].matched) { order[i] = now[i].photo; } }
+      for (let i = 0; i < CARDS; i++) { if (now[i].matched) { order[i] = now[i].photo; } }
       const rest = now.map((c, i) => (c.matched ? -1 : i)).filter((i) => i !== -1);
       for (let k = 0; k < rest.length; k += 2) {
         order[rest[k]] = await clickFlip(page, rest[k]); order[rest[k + 1]] = await clickFlip(page, rest[k + 1]);
@@ -435,7 +562,7 @@ async function runAxe(page, name) {
       }
       await finish(page, order, clickFlip);
       st = await statusState(page);
-      ok('after rapid clicking the game can still be completed normally', st.doneShown && st.blooms === 6, JSON.stringify(st));
+      ok('after rapid clicking the game can still be completed normally (and turns still = flips ÷ 2)', st.doneShown && st.blooms === PAIRS && Number(st.turns) === Math.floor((await flips()) / 2), JSON.stringify(st));
       ok('no console errors or warnings while rapid clicking', page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
     }
@@ -449,13 +576,21 @@ async function runAxe(page, name) {
       await clickFlip(page, left);                             // 再翻開一張（還沒配對）
       const beforeCards = await cardsState(page);
       const beforeSt = await statusState(page);
+      // 記下切換語言時播報區被寫進了什麼（螢幕閱讀器會唸的是「新增的文字」）
+      await page.evaluate(() => {
+        window.__liveWrites = [];
+        new MutationObserver(() => { window.__liveWrites.push(document.querySelector('#memory-live').textContent); }).observe(document.querySelector('#memory-live'), { childList: true, characterData: true, subtree: true });
+      });
       await switchLang(page, 'zh');
+      await page.waitForTimeout(100);
       const zhCards = await cardsState(page);
       const zhSt = await statusState(page);
+      const liveWrites = await page.evaluate(() => window.__liveWrites);
       const same = (x, y) => x.every((c, i) => c.up === y[i].up && c.matched === y[i].matched && c.photo === y[i].photo && c.imgs === y[i].imgs);
       ok('language switch mid-game: every card keeps its side, photo and matched state; counters unchanged', same(beforeCards, zhCards) && zhSt.pairs === beforeSt.pairs && zhSt.turns === beforeSt.turns && zhSt.blooms === beforeSt.blooms, JSON.stringify({ beforeSt, zhSt }));
       const labelsOk = zhCards.every((c, i) => c.label === (c.matched ? UI.memoryCardMatched.zh : c.up ? UI.memoryCardUp.zh : UI.memoryCardDown.zh).replace('{n}', String(i + 1)).replace('{caption}', c.photo ? CAPTIONS.zh[c.photo] : ''));
-      ok('language switch mid-game: card labels, live region and static text switch to Chinese', labelsOk && zhSt.live === CAPTIONS.zh[zhCards[left].photo] && zhSt.restart === UI.memoryRestart.zh && zhSt.lang === 'zh-Hant', JSON.stringify({ live: zhSt.live, labels: zhCards.map((c) => c.label).slice(0, 4) }));
+      ok('language switch mid-game: card labels and static text switch to Chinese', labelsOk && zhSt.restart === UI.memoryRestart.zh && zhSt.lang === 'zh-Hant', JSON.stringify({ labels: zhCards.map((c) => c.label).slice(0, 4) }));
+      ok('language switch mid-game: the last announcement is not written into the live region again (it is only cleared), so a screen reader does not repeat it', beforeSt.live !== '' && zhSt.live === '' && liveWrites.every((text) => text === ''), JSON.stringify({ before: beforeSt.live, after: zhSt.live, liveWrites }));
       const zhStatic = await page.evaluate(() => ({ h1: document.querySelector('h1').textContent, h2: document.querySelector('.game h2').textContent, rule: document.querySelector('.game__rule').textContent, pairsLabel: document.querySelector('.memory-status__item--pairs .memory-status__label').textContent, turnsLabel: document.querySelector('.memory-status__item--turns .memory-status__label').textContent, board: document.querySelector('.memory-board').getAttribute('aria-label'), pressed: Array.from(document.querySelectorAll('.lang-switch__btn')).map((b) => b.getAttribute('data-lang') + '=' + b.getAttribute('aria-pressed')).join(), stored: localStorage.getItem('ayaka-fansite:lang'), keys: Object.keys(localStorage), kana: Array.from(document.querySelectorAll('main *')).filter((el) => !el.children.length && /[ぁ-ヿ]/.test(el.textContent)).map((el) => el.textContent) }));
       ok('Chinese texts come from data.js; choice saved with the existing key only; no kana left in the page body', zhStatic.h1 === UI.gamesTitle.zh && zhStatic.h2 === UI.memoryTitle.zh && zhStatic.rule === UI.memoryRule.zh && zhStatic.pairsLabel === UI.memoryPairs.zh && zhStatic.turnsLabel === UI.memoryTurns.zh && zhStatic.board === UI.memoryBoardLabel.zh && zhStatic.pressed === 'ja=false,zh=true' && zhStatic.stored === 'zh' && zhStatic.keys.length === 1 && zhStatic.kana.length === 0, JSON.stringify(zhStatic));
       await switchLang(page, 'ja');
@@ -465,6 +600,8 @@ async function runAxe(page, name) {
       // 剩下的照原本記下的位置配完：能配完就表示順序沒有變
       const partner = ex.order.findIndex((p, i) => p === ex.order[left] && i !== left);
       await clickFlip(page, partner);
+      const afterFlipSt = await statusState(page);
+      ok('the next flip after switching is announced in the new language', afterFlipSt.live.startsWith(CAPTIONS.zh[ex.order[partner]] + '。') && !/[ぁ-ヿ]/.test(afterFlipSt.live), afterFlipSt.live);
       await finish(page, ex.order, clickFlip);
       await page.waitForTimeout(800);
       const endSt = await statusState(page);
@@ -489,16 +626,15 @@ async function runAxe(page, name) {
         await page.waitForTimeout(700);
         await page.click('#memory-restart');
         const cs = await cardsState(page); const st = await statusState(page);
-        ok(`restart #${round + 1}: all 12 face down with no photos, 0／6, 0 turns, completion message gone`, cs.length === 12 && cs.every((c) => !c.up && !c.matched && c.imgs === 0 && c.disabled === null) && st.pairs === '0／6' && st.turns === '0' && !st.doneShown && st.pairsShown && st.blooms === 0 && st.live === UI.memorySayNew.ja, JSON.stringify(st));
+        ok(`restart #${round + 1}: all ${CARDS} face down with no photos, ${of(0)}, 0 turns, completion message gone, announced`, cs.length === CARDS && cs.every((c) => !c.up && !c.matched && c.imgs === 0 && c.disabled === null) && st.pairs === of(0) && st.turns === '0' && !st.doneShown && st.pairsShown && st.blooms === 0 && st.live === UI.memorySayNew.ja, JSON.stringify(st));
+        const badgesLeft = await page.evaluate(() => document.querySelectorAll('.memory-card__badge').length + (document.querySelector('.memory-board').classList.contains('is-done') ? 100 : 0));
+        ok(`restart #${round + 1}: the restart button disappears again (nothing to restart yet), keeps no space, and focus moves to the first card`, !st.restartShown && st.footH === 0 && st.focus === 'card0' && badgesLeft === 0, JSON.stringify({ shown: st.restartShown, footH: st.footH, focus: st.focus, badgesLeft }));
       }
       ok('restart reshuffles: three games in a row have different layouts', new Set(orders).size === 3, JSON.stringify(orders));
       report.info.shuffles = orders;
 
       // 錯配還在等待翻回時按重新開始：舊的計時器不會動到新的一局
-      let a = 0, b = 1;
-      let pa = await clickFlip(page, a), pb = await clickFlip(page, b);
-      if (pa === pb) { a = 2; b = 3; pa = await clickFlip(page, a); pb = await clickFlip(page, b); }
-      if (pa === pb) { a = 4; b = 5; pa = await clickFlip(page, a); pb = await clickFlip(page, b); }
+      const { a, b } = await makeMismatch(page);
       await page.waitForTimeout(MISMATCH_MS - 400);
       await page.click('#memory-restart');
       await clickFlip(page, a);                 // 新的一局馬上翻開同一個位置
@@ -524,8 +660,8 @@ async function runAxe(page, name) {
       await page.locator('.memory-card').nth(a).click();
       const instant = await page.evaluate(() => getComputedStyle(document.querySelector('.memory-card .memory-card__inner')).transform);
       ok('reduced motion: a clicked card shows its photo at once (already fully turned)', /^matrix3d\(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0/.test(instant), instant);
-      let pa = (await cardsState(page))[a].photo, pb = await clickFlip(page, b);
-      if (pa === pb) { a = 2; b = 3; pa = await clickFlip(page, a); pb = await clickFlip(page, b); }
+      const pa = (await cardsState(page))[a].photo; const pb = await clickFlip(page, b);
+      if (pa === pb) { const pair = await makeMismatch(page); a = pair.a; b = pair.b; }   // 前兩張剛好是一對：再翻出一組錯配
       const t0 = Date.now();
       await page.waitForTimeout(MISMATCH_MS - 350);
       const mid = await cardsState(page);
@@ -555,9 +691,17 @@ async function runAxe(page, name) {
           body: cs('body', 'backgroundColor'), band: cs('.game', 'backgroundColor'), back: cs('.memory-card:not(.is-up) .memory-card__back', 'backgroundColor'),
           text: cs('.game__rule', 'color'), petal: getComputedStyle(document.querySelector('.games-page')).getPropertyValue('--g-petal').trim(),
           imgFilter: cs('.memory-card__img', 'filter'), restartBg: cs('#memory-restart', 'backgroundColor'), restartColor: cs('#memory-restart', 'color'),
+          bloomOff: getComputedStyle(document.querySelector('.games-page')).getPropertyValue('--g-bloom-off').trim(),
+          bloomOffUsed: getComputedStyle(document.querySelector('.bloom:not(.is-on)')).getPropertyValue('--bloom-fill').trim(),
         };
       });
-      ok('dark mode: page, game band and card backs are dark; text is light', lum(dark.body) < 0.15 && lum(dark.band) < 0.15 && lum(dark.back) < 0.3 && lum(dark.back) > lum(dark.band) && lum(dark.text) > 0.7, JSON.stringify(dark));
+      ok('dark mode: page and card backs are dark, no band behind the game; text is light', lum(dark.body) < 0.15 && dark.band === 'rgba(0, 0, 0, 0)' && lum(dark.back) < 0.3 && lum(dark.back) > lum(dark.body) && lum(dark.text) > 0.7, JSON.stringify(dark));
+      // 還沒開的空花：和底色的對比至少 3:1（WCAG 1.4.11 對圖形的要求）
+      const rel = (rgb) => { const c = rgb.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const bodyRgb = dark.body.match(/\d+/g).slice(0, 3).map(Number);
+      const ratio = /^#[0-9a-f]{6}$/i.test(dark.bloomOff) ? (Math.max(rel(hex(dark.bloomOff)), rel(bodyRgb)) + 0.05) / (Math.min(rel(hex(dark.bloomOff)), rel(bodyRgb)) + 0.05) : 0;
+      ok('dark mode: blooms that have not opened yet are clearly visible (>= 3:1 against the page)', ratio >= 3 && dark.bloomOffUsed === dark.bloomOff, JSON.stringify({ colour: dark.bloomOff, ratio: Math.round(ratio * 100) / 100 }));
       ok('dark mode: its own flower colours (not the light palette) and photos dimmed like the gallery', dark.petal.toLowerCase() === '#c4849a' && /brightness\(0\.9\)/.test(dark.imgFilter), JSON.stringify({ p: dark.petal, f: dark.imgFilter }));
       ok('dark mode: no console errors or warnings', page.__errors.length === 0, JSON.stringify(page.__errors));
       await context.close();
@@ -566,7 +710,7 @@ async function runAxe(page, name) {
     // ---------- 10. 只用鍵盤玩完一局 ----------
     for (const width of [375, 1280]) {
       const { context, page } = await openGames(browser, { width });
-      const cols = width < 560 ? 3 : 4;
+      const cols = colsFor(width);
       const focusIndex = () => page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).indexOf(document.activeElement));
       // Tab 從頁面開頭走到第一張牌
       const tabStops = [];
@@ -576,15 +720,18 @@ async function runAxe(page, name) {
         tabStops.push(where);
         if (where === 'card') { break; }
       }
-      ok(`keyboard: Tab reaches the first card after skip link, brand, language buttons and restart @${width}`, tabStops[tabStops.length - 1] === 'card' && (await focusIndex()) === 0 && tabStops.length === 6, JSON.stringify(tabStops));
+      ok(`keyboard: Tab reaches the first card right after skip link, brand and the two language buttons (no restart button yet) @${width}`, tabStops[tabStops.length - 1] === 'card' && (await focusIndex()) === 0 && tabStops.length === 5, JSON.stringify(tabStops));
       const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor, visible: document.activeElement.matches(':focus-visible') }; });
       ok(`keyboard: the focused card has a clear 3px focus ring @${width}`, ring.visible && ring.style === 'solid' && ring.width === '3px', JSON.stringify(ring));
       // 方向鍵
-      const y0 = await page.evaluate(() => window.scrollY);
+      // 方向鍵不該捲動頁面：看程式有沒有擋掉按鍵原本的行為（preventDefault）。
+      // 不比較 scrollY：焦點移到畫面外的牌時瀏覽器本來就會把它捲進來，比較位置會隨版面與捲動動畫而不穩定。
+      await page.evaluate(() => { window.__keys = []; window.addEventListener('keydown', (e) => { window.__keys.push([e.key, e.defaultPrevented]); }); });
       const trail = [];
       for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowUp', 'ArrowLeft', 'End', 'ArrowRight', 'ArrowDown', 'Home']) { await page.keyboard.press(key); trail.push(await focusIndex()); }
-      ok(`keyboard: arrow keys move between cards (${cols} per row), stop at the edges, Home/End jump to first/last @${width}`, JSON.stringify(trail) === JSON.stringify([1, 1 + cols, cols, 0, 0, 0, 11, 11, 11, 0]), JSON.stringify(trail));
-      ok(`keyboard: arrow keys do not scroll the page @${width}`, (await page.evaluate(() => window.scrollY)) === y0);
+      ok(`keyboard: arrow keys move between cards (${cols} per row), stop at the edges, Home/End jump to first/last @${width}`, JSON.stringify(trail) === JSON.stringify([1, 1 + cols, cols, 0, 0, 0, CARDS - 1, CARDS - 1, CARDS - 1, 0]), JSON.stringify(trail));
+      const keys = await page.evaluate(() => window.__keys);
+      ok(`keyboard: arrow keys, Home and End never scroll the page (default action prevented every time) @${width}`, keys.length === 10 && keys.every((k) => k[1] === true), JSON.stringify(keys));
       // Tab 也可以在牌之間移動
       await page.keyboard.press('Tab');
       const tabNext = await focusIndex();
@@ -615,11 +762,17 @@ async function runAxe(page, name) {
       await page.waitForTimeout(900);
       const st = await statusState(page);
       const focusId = await page.evaluate(() => document.activeElement.id);
-      ok(`keyboard: a whole game can be finished with the keyboard only; focus lands on the restart button @${width}`, st.doneShown && st.blooms === 6 && focusId === 'memory-restart', JSON.stringify({ st, focusId }));
+      ok(`keyboard: a whole game can be finished with the keyboard only; focus lands on the restart button @${width}`, st.doneShown && st.blooms === PAIRS && focusId === 'memory-restart', JSON.stringify({ st, focusId }));
       await page.keyboard.press('Enter');
       const st2 = await statusState(page);
       const cs2 = await cardsState(page);
-      ok(`keyboard: Enter on the restart button starts a new game and focus stays on it @${width}`, !st2.doneShown && st2.pairs === '0／6' && cs2.every((c) => !c.up) && (await page.evaluate(() => document.activeElement.id)) === 'memory-restart', JSON.stringify(st2));
+      await page.waitForTimeout(700);   // 第一張牌在畫面外時，瀏覽器會把它捲進來（可能有捲動動畫）
+      const ring2 = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); const r = document.activeElement.getBoundingClientRect(); return { visible: document.activeElement.matches(':focus-visible'), width: s.outlineWidth, onScreen: r.top >= 0 && r.bottom <= window.innerHeight }; });
+      ok(`keyboard: Enter on the restart button starts a new game; the button goes away, focus moves to the first card (visible ring, on screen) and the restart is announced @${width}`, !st2.doneShown && st2.pairs === of(0) && cs2.every((c) => !c.up) && !st2.restartShown && st2.focus === 'card0' && st2.live === UI.memorySayNew.ja && ring2.visible && ring2.width === '3px' && ring2.onScreen, JSON.stringify({ st2, ring2 }));
+      // 新的一局可以直接用鍵盤繼續
+      await page.keyboard.press('Enter');
+      const cs3 = await cardsState(page); const st3 = await statusState(page);
+      ok(`keyboard: …and Enter turns that first card over straight away; the restart button is back @${width}`, cs3[0].up && cs3.filter((c) => c.up).length === 1 && st3.restartShown && !st3.restartPrimary, JSON.stringify({ up: cs3.map((c) => c.up), shown: st3.restartShown }));
       const hint = await page.evaluate(() => { const el = document.querySelector('.game__hint'); return { shown: el.getBoundingClientRect().height > 0, text: el.textContent }; });
       ok(`keyboard: how to move and flip is explained on the page @${width}`, hint.shown && hint.text === UI.memoryKeysHint.ja, JSON.stringify(hint));
       ok(`keyboard: no console errors or warnings @${width}`, page.__errors.length === 0, JSON.stringify(page.__errors));
@@ -632,9 +785,32 @@ async function runAxe(page, name) {
       await page.locator('.memory-card').nth(0).tap();
       await page.locator('.memory-card').nth(0).tap();
       const cs = await cardsState(page);
-      const info = await page.evaluate(() => ({ hint: document.querySelector('.game__hint').getBoundingClientRect().height, touchAction: getComputedStyle(document.querySelector('.memory-card')).touchAction, sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
-      ok('touch: tapping turns a card (double tap does not break it); the keyboard hint is hidden; no overflow', cs[0].up && cs.filter((c) => c.up).length === 1 && info.hint === 0 && info.touchAction === 'manipulation' && info.sw <= info.iw, JSON.stringify(info));
+      const info = await page.evaluate(() => {
+        const hint = document.querySelector('.game__hint'); const r = hint.getBoundingClientRect(); const s = getComputedStyle(hint);
+        const rule = document.querySelector('.game__rule').getBoundingClientRect(); const status = document.querySelector('.memory-status').getBoundingClientRect();
+        return {
+          hintW: Math.round(r.width), hintH: Math.round(r.height), position: s.position, display: s.display, visibility: s.visibility, ariaHidden: hint.closest('[aria-hidden="true"]') !== null, text: hint.textContent,
+          gap: Math.round(status.top - rule.bottom), fine: window.matchMedia('(hover: hover) and (pointer: fine)').matches,
+          touchAction: getComputedStyle(document.querySelector('.memory-card')).touchAction, sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+        };
+      });
+      ok('touch: tapping turns a card (double tap does not break it); no overflow', cs[0].up && cs.filter((c) => c.up).length === 1 && info.touchAction === 'manipulation' && info.sw <= info.iw, JSON.stringify(info));
+      ok('touch: the keyboard hint is not shown and takes no room (1px, out of the flow) — but it stays in the page for screen readers (not display:none, not aria-hidden)', !info.fine && info.hintW <= 1 && info.hintH <= 1 && info.position === 'absolute' && info.gap <= 20 && info.display !== 'none' && info.visibility === 'visible' && !info.ariaHidden && info.text === UI.memoryKeysHint.ja, JSON.stringify(info));
       await context.close();
+    }
+    // 手機上牌要早一點出現：375×812 牌桌頂端在 380px 以內；320×640 至少看得到第一列牌的大半
+    for (const size of [{ width: 375, height: 812 }, { width: 320, height: 640 }]) {
+      for (const lang of ['ja', 'zh']) {
+        const { context, page } = await openGames(browser, { width: size.width, height: size.height, hasTouch: true, isMobile: true, lang });
+        // headless Chromium 的 hover／pointer 媒體查詢跟著最近一次的輸入方式變：先點一下標題，和真的手機一樣是觸控
+        await page.locator('h1').tap();
+        await page.waitForTimeout(150);
+        const top = await page.evaluate(() => { const b = document.querySelector('.memory-board').getBoundingClientRect(); const c = document.querySelector('.memory-card').getBoundingClientRect(); return { boardTop: Math.round(b.top), cardH: Math.round(c.height), firstRowVisible: Math.round(Math.max(0, Math.min(window.innerHeight, c.bottom) - c.top) / c.height * 100), vh: window.innerHeight, hintShown: document.querySelector('.game__hint').getBoundingClientRect().height > 2 }; });
+        report.info[`phone ${size.width}×${size.height} ${lang}`] = top;
+        if (size.width === 375) { ok(`phone 375×812 (${lang}): the board starts within 380px of the top`, top.boardTop <= 380, JSON.stringify(top)); }
+        else { ok(`phone 320×640 (${lang}): at least most of the first row of cards is on the first screen`, top.firstRowVisible >= 60, JSON.stringify(top)); }
+        await context.close();
+      }
     }
 
     // ---------- 12. 照片載入失敗：一行說明＋「重新載入」，只重新載入失敗的照片，遊戲不重置 ----------
@@ -644,10 +820,10 @@ async function runAxe(page, name) {
       const pattern = new RegExp(`photos/ayaka-${victim}`);
       await page.route(pattern, (route) => route.abort());
       await page.goto(gamesUrl, { waitUntil: 'load' });
-      await page.waitForFunction(() => document.querySelectorAll('.memory-card').length === 12);
+      await page.waitForFunction((n) => document.querySelectorAll('.memory-card').length === n, CARDS);
       await page.waitForFunction(() => !document.querySelector('#memory-error').hidden, null, { timeout: 5000 }).catch(() => {});
       const e0 = await page.evaluate(() => { const box = document.querySelector('#memory-error'); const btn = document.querySelector('#memory-retry'); return { shown: !box.hidden, text: box.querySelector('span').textContent, btnTag: btn.tagName, btnType: btn.type, btnText: btn.textContent, lines: Math.round(box.getBoundingClientRect().height / parseFloat(getComputedStyle(box).lineHeight)) }; });
-      ok('image failure: one line of explanation and a "reload" text button appear', e0.shown && e0.text === UI.memoryImageError.ja && e0.btnTag === 'BUTTON' && e0.btnType === 'button' && e0.btnText === UI.memoryImageRetry.ja && e0.lines <= 2, JSON.stringify(e0));
+      ok('image failure: one line of explanation and a "もう一度読み込む" text button appear above the cards', e0.shown && e0.text === UI.memoryImageError.ja && e0.btnTag === 'BUTTON' && e0.btnType === 'button' && e0.btnText === UI.memoryImageRetry.ja && e0.btnText === 'もう一度読み込む' && e0.lines <= 2, JSON.stringify(e0));
       const l0 = await page.evaluate(() => new XMLSerializer().serializeToString(document.querySelector('.memory-board')));
       ok('image failure: the notice does not reveal which cards are affected while they are face down', !/is-failed|ayaka-\d\d/.test(l0));
       // 壞掉的照片也能玩：翻開時顯示說明文字
@@ -667,11 +843,18 @@ async function runAxe(page, name) {
       const before = { cards: await cardsState(page), st: await statusState(page) };
       // 先在還是失敗的情況下重試一次：說明還在
       const mark0 = page.__requests.length;
+      // 記下說明有沒有在重試的過程中被收起來過（哪怕只是一瞬間）
+      await page.evaluate(() => { window.__errorHidden = 0; new MutationObserver(() => { if (document.querySelector('#memory-error').hidden) { window.__errorHidden++; } }).observe(document.querySelector('#memory-error'), { attributes: true, attributeFilter: ['hidden'] }); });
       await page.click('#memory-retry');
+      const focusRightAway = await page.evaluate(() => document.activeElement && document.activeElement.id);
       await page.waitForTimeout(600);
       const stillSt = await statusState(page);
       const retried0 = page.__requests.slice(mark0);
+      const hiddenTimes = await page.evaluate(() => window.__errorHidden);
       ok('image failure: retrying while it still fails keeps the notice; only the failed photo is requested again', stillSt.errorShown && retried0.length >= 1 && retried0.every((u) => pattern.test(u)), JSON.stringify(retried0.map((u) => u.split('/').pop())));
+      ok('image failure: retrying while it still fails does not move focus away from the retry button, and the notice never disappears in between', focusRightAway === 'memory-retry' && stillSt.focus === 'memory-retry' && hiddenTimes === 0, JSON.stringify({ focusRightAway, focus: stillSt.focus, hiddenTimes }));
+      const stillCards = await cardsState(page);
+      ok('image failure: a failed retry does not change the game either', stillCards.every((c, i) => c.up === before.cards[i].up && c.matched === before.cards[i].matched) && stillSt.turns === before.st.turns && stillSt.pairs === before.st.pairs, JSON.stringify({ turns: [before.st.turns, stillSt.turns] }));
       await page.unroute(pattern);
       const mark = page.__requests.length;
       await page.click('#memory-retry');
@@ -690,7 +873,7 @@ async function runAxe(page, name) {
       await finish(page, ex.order, clickFlip);
       const endSt = await statusState(page);
       const allLoaded = await page.evaluate(() => Array.from(document.querySelectorAll('.memory-card img')).every((img) => img.complete && img.naturalWidth > 0));
-      ok('after retrying, the game completes with all 12 photos shown', endSt.doneShown && allLoaded, JSON.stringify(endSt));
+      ok(`after retrying, the game completes with all ${CARDS} photos shown`, endSt.doneShown && allLoaded, JSON.stringify(endSt));
       const errs = page.__errors.filter((e) => !/Failed to load resource|net::ERR_FAILED/.test(e));
       ok('image failure: no script errors (only the expected failed-resource messages)', errs.length === 0, JSON.stringify(errs));
       await context.close();
@@ -729,11 +912,15 @@ async function runAxe(page, name) {
           afterGrid: !!(grid.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING), beforeCall: !!(p.compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING),
           text: p.querySelector('.games-entry__text').textContent, cta: a.textContent, href: a.getAttribute('href'), linkH: Math.round(r.height), w: Math.round(pr.width), right: Math.round(pr.right), iw: window.innerWidth,
           isCard: getComputedStyle(p).borderTopWidth !== '0px' || getComputedStyle(p).boxShadow !== 'none' || getComputedStyle(p).backgroundColor !== 'rgba(0, 0, 0, 0)',
-          nav: document.querySelectorAll('.site-nav__list a').length, sw: document.documentElement.scrollWidth,
+          icons: p.querySelectorAll('svg, img, picture, [class*="mark"]').length, children: p.children.length, childTags: Array.from(p.children).map((c) => c.tagName).join(),
+          pseudo: [getComputedStyle(p, '::before').content, getComputedStyle(p, '::after').content, getComputedStyle(p.querySelector('.games-entry__text'), '::before').content].join(), bgImage: getComputedStyle(p).backgroundImage,
+          sw: document.documentElement.scrollWidth,
         };
       });
       ok(`home: one entry line under the event photos (before the call photos) with text and link from data.js @${width}`, !!entry && entry.count === 1 && entry.inGallery && entry.afterGrid && entry.beforeCall && entry.text === UI.gamesEntryText.ja && entry.cta === UI.gamesEntryCta.ja && entry.href === 'games.html', JSON.stringify(entry));
-      ok(`home: the entry is a plain line (not a card), tappable (>= 40px), within the page; navigation still has 7 items @${width}`, !!entry && !entry.isCard && entry.linkH >= 40 && entry.right <= entry.iw && entry.sw <= entry.iw && entry.nav === 7, JSON.stringify(entry));
+      ok(`home: the entry is a plain line (not a card), tappable (>= 40px), within the page @${width}`, !!entry && !entry.isCard && entry.linkH >= 40 && entry.right <= entry.iw && entry.sw <= entry.iw, JSON.stringify(entry));
+      ok(`home: the entry has no icon — only the sentence and the link @${width}`, !!entry && entry.icons === 0 && entry.children === 2 && entry.childTags === 'SPAN,A' && entry.pseudo === 'none,none,none' && entry.bgImage === 'none', JSON.stringify(entry && { icons: entry.icons, tags: entry.childTags, pseudo: entry.pseudo }));
+      ok(`home: the entry text is the agreed wording @${width}`, !!entry && entry.text === 'イベントの写真を使った、絵合わせのゲームもあります。' && entry.cta === '写真の絵合わせで遊ぶ', JSON.stringify(entry && [entry.text, entry.cta]));
       const loaded = page.__requests.filter((u) => /games\.css|games\.js|game-memory/.test(u));
       ok(`home: does not load any game JS or CSS @${width}`, loaded.length === 0, JSON.stringify(loaded));
       await page.click('.lang-switch__btn[data-lang="zh"]');
@@ -742,7 +929,7 @@ async function runAxe(page, name) {
       await page.locator('.games-entry a').focus();
       await page.keyboard.press('Enter');
       await page.waitForURL(/games\.html$/);
-      await page.waitForFunction(() => document.querySelectorAll('.memory-card').length === 12);
+      await page.waitForFunction((n) => document.querySelectorAll('.memory-card').length === n, CARDS);
       ok(`home: the entry opens games.html in the chosen language @${width}`, (await page.evaluate(() => document.documentElement.lang)) === 'zh-Hant' && (await page.evaluate(() => document.querySelector('h1').textContent)) === UI.gamesTitle.zh);
       await page.click('.games__back a');
       await page.waitForURL((u) => /\/(index\.html)?$/.test(u.pathname));
@@ -784,10 +971,9 @@ async function runAxe(page, name) {
         const p0 = await clickFlip(page, 0);
         await page.waitForTimeout(600);
         await shot(page, `one-${tag}`);
-        // 錯配（兩張不同）：在停留的時間內拍
-        let i = 1; let p = await clickFlip(page, i);
-        const order = [p0, p];
-        if (p === p0) { order[2] = await clickFlip(page, 2); order[3] = await clickFlip(page, 3); i = 3; if (order[2] === order[3]) { order[4] = await clickFlip(page, 4); order[5] = await clickFlip(page, 5); i = 5; } }
+        // 錯配（兩張不同）：在停留的時間內拍。前兩張剛好是一對時，再翻到出現錯配為止
+        const p1 = await clickFlip(page, 1);
+        if (p1 === p0) { await makeMismatch(page); }
         await page.waitForTimeout(520);
         const file = path.join(outDir, `miss-${tag}.png`);
         await page.screenshot({ path: file, fullPage: true });
@@ -796,21 +982,20 @@ async function runAxe(page, name) {
         report.screenshots.push(`miss-${tag}.png`);
         await runAxe(page, `two cards up ${tag}`);
         await waitBack(page);
-        for (let k = i + 1; k < 12; k += 2) { order[k] = await clickFlip(page, k); order[k + 1] = await clickFlip(page, k + 1); if (order[k] !== order[k + 1]) { await waitBack(page); } }
-        // 配對成功：配成一組之後再翻開一張
-        const already = (await cardsState(page)).filter((c) => c.matched).length / 2;
-        if (already === 0) { await finish(page, order, clickFlip, 1); }
+        const ex = await explore(page, clickFlip);
+        // 配對成功：至少有一組已配對（自然配到的也算）
+        if (ex.natural === 0 && (await cardsState(page)).every((c) => !c.matched)) { await finish(page, ex.order, clickFlip, 1); }
         await page.waitForTimeout(900);
         await shot(page, `match-${tag}`);
-        await runAxe(page, `one pair matched ${tag}`);
-        await finish(page, order, clickFlip);
-        await page.waitForTimeout(1500);
+        await runAxe(page, `pairs matched ${tag}`);
+        await finish(page, ex.order, clickFlip);
+        await page.waitForTimeout(2200);
         await shot(page, `done-${tag}`);
         await runAxe(page, `done ${tag}`);
       } else {
         const ex = await explore(page, clickFlip);
         await finish(page, ex.order, clickFlip);
-        await page.waitForTimeout(1500);
+        await page.waitForTimeout(2200);
         await shot(page, `done-${tag}`);
       }
       await context.close();

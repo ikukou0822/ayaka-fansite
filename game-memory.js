@@ -4,6 +4,7 @@
    - 只用 textContent / createElement / setAttribute 建立畫面，不用 innerHTML
    - 背面朝上的牌，畫面與 DOM 裡都沒有它是哪張照片的線索：照片的 <picture> 平常不放進頁面，
      翻開時才接上去、翻回去之後就拿掉；牌的名稱（aria-label）在翻開之前只有「第幾張」
+   - 組數＝data.js 的 games.memory.photos 的張數（2～9 張都可以），這裡沒有寫死的組數或張數
    - 不儲存任何遊玩紀錄，沒有計時、分數、音效
    ===================================================================== */
 (function () {
@@ -14,10 +15,20 @@
   if (!Games || !Core) { return; }
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
-  var FLIP_MS = 450;                  // 翻牌動畫的長度，和 games.css 的 --g-flip 相同
   var PHOTO_RE = /^photos\/ayaka-\d{2}\.jpg$/;   // 只接受活動照片（不用視訊回憶 call-*）
-  // 牌的顯示寬度：1000px 以上約 140px，560px 以上四欄（最寬約 170px），手機三欄（最寬約 140px）
-  var SIZES = '(min-width: 1000px) 140px, (min-width: 560px) min(22vw, 170px), min(30vw, 140px)';
+  var BLOOM_COLORS = 6;               // 進度花的顏色數（games.css 的 --g-bloom-1～6）；組數超過時從第一個顏色再循環
+  // 牌的顯示寬度（和 games.css 的欄數一致）：1000px 以上六欄（最寬約 160px），600px 以上四欄（最寬約 155px），手機三欄（最寬約 140px）
+  var SIZES = '(min-width: 1000px) 160px, (min-width: 600px) min(22vw, 155px), min(30vw, 140px)';
+
+  /** 翻牌動畫的長度（毫秒）：只定義在 games.css 的 --g-flip，這裡讀出來用；讀不到（樣式沒載入）就當作沒有動畫 */
+  function flipMs() {
+    var raw = '';
+    try { raw = window.getComputedStyle(document.body).getPropertyValue('--g-flip'); } catch (e) { raw = ''; }
+    var m = /^\s*([\d.]+)(ms|s)\s*$/.exec(raw || '');
+    if (!m) { return 0; }
+    var n = parseFloat(m[1]) * (m[2] === 's' ? 1000 : 1);
+    return n >= 0 && n <= 5000 ? Math.round(n) : 0;
+  }
 
   /** 用 <use> 取用 games.html 裡定義的圖樣（牌背的花、進度的小花） */
   function sprite(id, className) {
@@ -55,6 +66,7 @@
     var bloomsBox = section.querySelector('#memory-blooms');
     var pairsEl = section.querySelector('#memory-pairs');
     var turnsEl = section.querySelector('#memory-turns');
+    var footBox = section.querySelector('#memory-foot');
     var doneBox = section.querySelector('#memory-done');
     var doneTurnsEl = section.querySelector('#memory-done-turns');
     var restartBtn = section.querySelector('#memory-restart');
@@ -68,7 +80,7 @@
     var blooms = [];
     var mismatchTimer = null;
     var doneTimer = null;
-    var lastSay = null;        // 最近一次播報（切換語言時用新的語言重寫一次）
+    var FLIP_MS = flipMs();
 
     function reducedMotion() {
       return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -87,7 +99,7 @@
     /* ---------- 照片 ----------
        每張牌有自己的 <picture>（WebP 加 JPEG 備用，和首頁相簿同樣的作法），建立後就開始載入，但不放進頁面；
        載入失敗時記下來，出現「重新載入」。 */
-    function buildPicture(card, photo) {
+    function buildPicture(card, photo, retrying) {
       var picture = el('picture');
       if (DATA.site.webp) {
         var stem = String(photo.src).replace(/\.jpe?g$/i, '');
@@ -118,7 +130,8 @@
       picture.appendChild(img);
       card.picture = picture;
       card.img = img;
-      card.failed = false;
+      // 重試時先維持「失敗」：等新的圖片真的載入（load）才解除，說明與按鈕在那之前都留著
+      if (!retrying) { card.failed = false; }
       img.setAttribute('src', photo.src);     // 最後才設定：這時 <source> 已經在 <picture> 裡
     }
     /** 載入失敗的記號只放在翻開的牌上：背面朝上時，DOM 裡看不出哪兩張是同一張（失敗的）照片 */
@@ -129,21 +142,22 @@
       if (!errorBox) { return; }
       var failed = cards.some(function (card) { return card.failed; });
       if (errorBox.hidden === !failed) { return; }
+      // 說明要消失了（照片都載入成功）：焦點如果在「重新載入」上，按鈕會跟著消失，先移到第一張牌，鍵盤操作才不會中斷
+      var hadFocus = !failed && errorBox.contains(document.activeElement);
       errorBox.hidden = !failed;
+      if (hadFocus && cards[0]) { cards[0].btn.focus({ preventScroll: true }); }
     }
-    /** 只重新載入失敗的照片；遊戲的狀態（牌的順序、翻開的牌、回合數）完全不動 */
+    /** 只重新載入失敗的照片；遊戲的狀態（牌的順序、翻開的牌、回合數）完全不動。
+        這裡不移動焦點：仍然失敗的話，說明與按鈕都留在原地（焦點也留在按鈕上，可以再按一次）；
+        成功的話由圖片的 load 事件 → refreshError() 收起說明，那時才把焦點移到第一張牌 */
     function retryImages() {
       cards.forEach(function (card, index) {
         if (!card.failed) { return; }
         var attached = card.picture.parentNode === card.face;
         if (attached) { card.face.removeChild(card.picture); }
-        buildPicture(card, photos[game.cards[index].id]);
-        syncFailed(card);
+        buildPicture(card, photos[game.cards[index].id], true);
         if (attached) { card.face.insertBefore(card.picture, card.fallback); }
       });
-      refreshError();
-      // 按鈕會跟著那一行說明一起消失，焦點移到第一張牌，鍵盤操作才不會中斷
-      if (cards[0] && errorBox && errorBox.hidden) { cards[0].btn.focus({ preventScroll: true }); }
     }
 
     /* ---------- 牌的畫面 ---------- */
@@ -188,17 +202,21 @@
     /* ---------- 狀態與播報 ---------- */
     function renderStatus() {
       var done = Core.isComplete(game);
+      var started = game.turns > 0 || game.phase !== 'idle';
       if (pairsEl) { pairsEl.textContent = ctx.fill(ctx.ui('memoryPairsValue'), { matched: game.matched, total: game.total }); }
       if (turnsEl) { turnsEl.textContent = String(game.turns); }
       if (doneTurnsEl) { doneTurnsEl.textContent = ctx.fill(ctx.ui('memoryDoneTurns'), { turns: game.turns }); }
       blooms.forEach(function (bloom, i) { bloom.classList.toggle('is-on', i < game.matched); });
       statusBox.classList.toggle('is-done', done);
+      board.classList.toggle('is-done', done);
       if (doneBox) { doneBox.hidden = !done; }
+      // 「もう一度遊ぶ／再玩一次」：還沒翻開任何一張牌時沒有東西可以重來，不顯示；完成後是主要按鈕
+      restartBtn.hidden = !started;
+      restartBtn.classList.toggle('is-primary', done);
       // 完成後焦點會移到「再玩一次」：把完成訊息掛成按鈕的描述，螢幕閱讀器在那裡也聽得到
       if (done && doneBox) { restartBtn.setAttribute('aria-describedby', doneBox.id); } else { restartBtn.removeAttribute('aria-describedby'); }
     }
     function say(build) {
-      lastSay = build;
       live.textContent = build ? build() : '';
     }
 
@@ -209,13 +227,14 @@
 
       if (result.type === 'first') {
         showFace(index);
+        renderStatus();   // 翻開第一張之後，「再玩一次」才出現
         say(function () { return ctx.fill(ctx.ui('memorySayFirst'), { caption: caption(index) }); });
         return;
       }
 
       showFace(index);
       if (result.type === 'match') {
-        var bloom = ((game.matched - 1) % 6) + 1;
+        var bloom = ((game.matched - 1) % BLOOM_COLORS) + 1;
         result.indices.forEach(function (i) { markMatched(i, bloom); });
         renderStatus();
         if (result.done) {
@@ -226,12 +245,13 @@
               turns: ctx.fill(ctx.ui('memoryDoneTurns'), { turns: game.turns })
             });
           });
-          // 等最後一張翻完，再把完成訊息帶進畫面、焦點移到「再玩一次」（原本在牌上的鍵盤焦點才不用往回按十幾次 Tab）
+          // 等最後一張翻完，再把完成訊息帶進畫面（已經看得見就不動）、焦點移到「再玩一次」（原本在牌上的鍵盤焦點才不用再按好幾次 Tab）
           doneTimer = window.setTimeout(function () {
             doneTimer = null;
             var onBoard = board.contains(document.activeElement);
             if (onBoard) { restartBtn.focus({ preventScroll: true }); }
-            if (statusBox.scrollIntoView) { statusBox.scrollIntoView({ block: 'nearest' }); }
+            var target = footBox || restartBtn;
+            if (target.scrollIntoView) { target.scrollIntoView({ block: 'nearest' }); }
           }, reducedMotion() ? 0 : FLIP_MS + 150);
         } else {
           say(function () {
@@ -281,6 +301,11 @@
       refreshError();
       say(announce ? function () { return ctx.ui('memorySayNew'); } : null);
     }
+    /** 「再玩一次」：新的一局還沒翻牌，按鈕會消失——先把焦點移到第一張牌（鍵盤可以直接開始，焦點不會掉回頁面開頭），並播報已經重新開始 */
+    function restart() {
+      newGame(true);
+      if (cards[0]) { cards[0].btn.focus(); }
+    }
 
     /* ---------- 鍵盤：方向鍵在牌之間移動（Tab 也可以），Enter／Space 翻牌（按鈕本來的行為） ---------- */
     function columns() {
@@ -311,13 +336,13 @@
       cards[next].btn.focus();
     });
 
-    restartBtn.addEventListener('click', function () { newGame(true); });
+    restartBtn.addEventListener('click', restart);
     if (retryBtn) { retryBtn.addEventListener('click', retryImages); }
 
-    // 進度列的六朵花（裝飾；數字在旁邊）
+    // 進度列的花：一組一朵（裝飾；數字在旁邊）。顏色只有 BLOOM_COLORS 種，組數比較多時循環使用
     ctx.clear(bloomsBox);
     blooms = ids.map(function (unused, i) {
-      var bloom = sprite('game-bloom', 'bloom bloom--' + ((i % 6) + 1));
+      var bloom = sprite('game-bloom', 'bloom bloom--' + ((i % BLOOM_COLORS) + 1));
       bloomsBox.appendChild(bloom);
       return bloom;
     });
@@ -325,11 +350,12 @@
     newGame(false);
 
     return {
-      /** 切換語言：只換文字（牌的名稱、狀態、最近一次的播報），不重置、不重新洗牌 */
+      /** 切換語言：只換文字（牌的名稱、狀態），不重置、不重新洗牌。
+          播報區不用新的語言重寫（螢幕閱讀器會把上一句再唸一次），只清空，免得留著另一種語言的舊句子；下一次翻牌就會用新的語言播報 */
       setLang: function () {
         cards.forEach(function (card, index) { labelCard(index); });
         renderStatus();
-        if (lastSay) { live.textContent = lastSay(); }
+        live.textContent = '';
       }
     };
   });

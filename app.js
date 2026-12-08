@@ -111,14 +111,22 @@
   var SOURCES = DATA.sources || {};
 
   /** 外部連結：新分頁開啟，一律加 rel="noopener noreferrer"（SECURITY.md）。只接受 https:// 的網址，其他只顯示文字。
-      hidden 是只唸給螢幕閱讀器聽的補充（例如歌名），讓文字相同的連結分得出來。 */
+      hidden 是只唸給螢幕閱讀器聽的補充（例如歌名），讓文字相同的連結分得出來；
+      可以是字串，也可以是一個節點（裡面有另一種語言的名稱、需要標 lang 時，例如中文介面裡的日文雜誌名）。 */
   function extLink(url, text, hidden) {
     if (!/^https:\/\//.test(String(url))) { return el('span', null, text); }
     var a = el('a', 'ext-link', text);
     a.href = url;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    a.appendChild(el('span', 'visually-hidden', (hidden ? '（' + hidden + '）' : '') + ui('newTab')));
+    if (hidden && typeof hidden !== 'string') {
+      var note = el('span', 'visually-hidden', '（');
+      note.appendChild(hidden);
+      note.appendChild(doc.createTextNode('）' + ui('newTab')));
+      a.appendChild(note);
+    } else {
+      a.appendChild(el('span', 'visually-hidden', (hidden ? '（' + hidden + '）' : '') + ui('newTab')));
+    }
     return a;
   }
 
@@ -489,13 +497,20 @@
   }
   function magazineLinks(mag) {
     var row = el('p', 'entry__links');
-    var label = magazineLabel(mag);
     [mag.official].concat(mag.sources || []).forEach(function (id) {
+      // 隱藏文字（雜誌名＋期別）每個連結各做一份節點：中文介面裡的日文雜誌名要標 lang="ja"
+      var name = el('span', null, mag.name);
+      if (mag.nameLang && HTML_LANG[mag.nameLang] && mag.nameLang !== state.lang) { name.setAttribute('lang', HTML_LANG[mag.nameLang]); }
+      var label = el('span');
+      label.appendChild(name);
+      label.appendChild(doc.createTextNode(' ' + t(mag.issue)));
       var link = sourceLink(id, label);
       if (link) { row.appendChild(link); }
     });
     return row;
   }
+  /** 日期旁邊的字：dateOnly 的那一筆（免費刊物，沒有「發售」）在任何地方都只顯示日期 */
+  function magazineDateTemplate(mag, template) { return mag.dateOnly ? null : template; }
   /** 完整的一筆（個人封面、與其他成員）：標題（h5）、登場形式、發售日、介紹、連結列 */
   function buildMagazineEntry(mag) {
     var item = el('li', 'entry mag');
@@ -503,18 +518,18 @@
     item.tabIndex = -1;   // 年表的連結跳過來時接收焦點（和作品的條目相同）
     item.appendChild(fillMagazineTitle(el('h5', 'entry__title mag__title'), mag));
     item.appendChild(el('p', 'entry__meta mag__form', t(mag.form)));
-    item.appendChild(fillMagazineDate(el('p', 'entry__meta mag__date'), mag, t(mag.dateLabel) || ui('magazineReleased')));
+    item.appendChild(fillMagazineDate(el('p', 'entry__meta mag__date'), mag, magazineDateTemplate(mag, ui('magazineReleased'))));
     item.appendChild(el('p', 'entry__text', t(mag.text)));
     item.appendChild(magazineLinks(mag));
     return item;
   }
   /** 一覧裡的一列（NiziU 團體）：左邊日期，右邊雜誌名與期別、登場形式、一句介紹、連結。
-      日期是發售日（一覧上方寫明）；不是「發售」的那一筆（免費雜誌）才在日期後面寫出來 */
+      一覧裡每一列都只寫日期（上方一行說明只講排序） */
   function buildMagazineRow(mag) {
     var item = el('li', 'mag-row');
     item.id = 'magazine-' + mag.id;
     item.tabIndex = -1;
-    item.appendChild(fillMagazineDate(el('p', 'mag-row__date'), mag, mag.dateLabel ? t(mag.dateLabel) : null));
+    item.appendChild(fillMagazineDate(el('p', 'mag-row__date'), mag, null));
     var body = el('div', 'mag-row__body');
     body.appendChild(fillMagazineTitle(el('p', 'mag-row__title'), mag));
     body.appendChild(el('p', 'mag-row__form', t(mag.form)));

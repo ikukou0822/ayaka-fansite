@@ -15,7 +15,7 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 const GAME_JS = ['games.js', 'game-memory-core.js', 'game-memory.js'];
 const UI_KEYS = [
-  'gamesEntryText', 'gamesEntryCta', 'gamesTitle', 'gamesLead', 'gamesDocTitle', 'gamesDescription', 'gamesBack',
+  'gamesEntryText', 'gamesEntryCta', 'gamesTitle', 'gamesDocTitle', 'gamesDescription', 'gamesBack',
   'memoryTitle', 'memoryRule', 'memoryDone', 'memoryRestart', 'memoryPairs', 'memoryPairsValue', 'memoryTurns', 'memoryDoneTurns',
   'memoryKeysHint', 'memoryBoardLabel', 'memoryCardDown', 'memoryCardUp', 'memoryCardMatched',
   'memorySayFirst', 'memorySayMatch', 'memorySayMiss', 'memorySayDone', 'memorySayNew', 'memoryImageError', 'memoryImageRetry',
@@ -41,6 +41,15 @@ test('名稱、規則、完成訊息、重新開始：和網站主人指定的�
   assert.deepEqual(DATA.ui.memoryRule, { ja: 'カードをめくって、同じ写真を2枚ずつ見つけてください。', zh: '翻開牌卡，找出兩張相同的照片。' });
   assert.deepEqual(DATA.ui.memoryDone, { ja: 'すべてそろいました。', zh: '全部配對完成了。' });
   assert.deepEqual(DATA.ui.memoryRestart, { ja: 'もう一度遊ぶ', zh: '再玩一次' });
+});
+
+test('首頁入口與「重新載入」的文字：和這一輪決定的說法相同', () => {
+  assert.deepEqual(DATA.ui.gamesEntryText, { ja: 'イベントの写真を使った、絵合わせのゲームもあります。', zh: '活動照片也做成了翻牌配對的小遊戲。' });
+  assert.deepEqual(DATA.ui.gamesEntryCta, { ja: '写真の絵合わせで遊ぶ', zh: '玩照片配對' });
+  // 和網站既有的用語一致（私密區也是「もう一度読み込む」）
+  assert.deepEqual(DATA.ui.memoryImageRetry, { ja: 'もう一度読み込む', zh: '重新載入' });
+  // 頁面沒有引言：標題 → 遊戲名稱 → 規則一句 → 牌
+  assert.equal(DATA.ui.gamesLead, undefined);
 });
 
 test('小遊戲文字的 {佔位符} 都在', () => {
@@ -69,10 +78,12 @@ test('文字只描述遊戲本身：沒有彩花的台詞、沒有分數／排�
   }
 });
 
-test('照片配對用的照片：6 張、不重複、都是相簿裡的活動照片（不用視訊回憶），縮圖檔都存在', () => {
+test('照片配對用的照片：2～9 張（張數＝組數）、不重複、都是相簿裡的活動照片（不用視訊回憶），縮圖檔都存在', () => {
   const conf = DATA.games.memory;
-  assert.equal(conf.photos.length, 6);
-  assert.equal(new Set(conf.photos).size, 6, '照片不可以重複');
+  assert.ok(Array.isArray(conf.photos));
+  // 組數沒有寫死：目前是 6 張，網站主人想改成 9 組時只要改 data.js 的清單（活動照片只有 9 張，所以上限是 9）
+  assert.ok(conf.photos.length >= 2 && conf.photos.length <= 9, `張數要在 2～9 之間（現在 ${conf.photos.length}）`);
+  assert.equal(new Set(conf.photos).size, conf.photos.length, '照片不可以重複');
   for (const src of conf.photos) {
     assert.match(src, /^photos\/ayaka-0[1-9]\.jpg$/, `${src}：只能用活動照片 photos/ayaka-01～09.jpg`);
     const photo = DATA.photos.find((p) => p.src === src);
@@ -81,6 +92,11 @@ test('照片配對用的照片：6 張、不重複、都是相簿裡的活動照
     assert.ok(Math.abs(photo.width / photo.height - 0.8) < 0.002, `${src} 不是 4:5（牌是 4:5，其他比例會被裁切）`);
     const stem = src.replace(/\.jpg$/, '');
     for (const file of [src, stem + '-480.webp', stem + '-800.webp']) { assert.ok(fs.existsSync(path.join(ROOT, file)), `找不到 ${file}`); }
+  }
+  // 圖片載入失敗時，牌面改顯示說明文字；說明彼此不同，才分得出哪兩張是一對
+  for (const key of ['alt_ja', 'alt_zh']) {
+    const captions = conf.photos.map((src) => DATA.photos.find((p) => p.src === src)[key]);
+    assert.equal(new Set(captions).size, captions.length, `所選照片的 ${key} 不可以重複：${captions.join('｜')}`);
   }
   assert.ok(conf.mismatchMs >= 900 && conf.mismatchMs <= 1200, '錯配停留時間建議 900～1200 毫秒');
   // 照片說明沒有被改動（和 photos/photos.json 相同）
@@ -109,6 +125,22 @@ test('games.html：CSP 和首頁完全相同；沒有行內 script、style、事
   assert.match(games, /href="index\.html" data-ui="gamesBack"/, '要有回首頁的連結');
 });
 
+test('games.html：頁面標題 → 遊戲名稱 → 規則 → 狀態 → 牌；沒有引言；「再玩一次」在牌的下方，一開始不顯示', () => {
+  const games = read('games.html');
+  const at = (needle) => { const i = games.indexOf(needle); assert.ok(i !== -1, `找不到 ${needle}`); return i; };
+  const order = [
+    at('data-ui="gamesTitle"'), at('data-ui="memoryTitle"'), at('data-ui="memoryRule"'), at('id="memory-status"'),
+    at('id="memory-board"'), at('id="memory-done"'), at('id="memory-restart"'), at('data-ui="gamesBack"'),
+  ];
+  assert.deepEqual(order, order.slice().sort((a, b) => a - b), '順序不對');
+  assert.doesNotMatch(games, /gamesLead|games__lead/);
+  assert.doesNotMatch(games, /game__panel|game__stage|game__inner/, '不分左右兩欄');
+  assert.match(games, /<button type="button" class="memory-restart" id="memory-restart" data-ui="memoryRestart" hidden><\/button>/);
+  assert.match(games, /<div class="memory-done" id="memory-done" hidden>/);
+  // 規則那一句是一個 <p>，裡面只有 data.js 的文字
+  assert.match(games, /<p class="game__rule" data-ui="memoryRule"><\/p>/);
+});
+
 test('games.html：沒有空的卡片、佔位或「敬請期待」；每款遊戲一個 section', () => {
   const games = read('games.html');
   assert.doesNotMatch(games + JSON.stringify(DATA.ui), /coming soon|近日公開|準備中|敬請期待|即將推出|Coming/i);
@@ -131,6 +163,19 @@ test('遊戲的程式：不用 innerHTML、eval 等會把字串變成 HTML／程
   assert.equal((shell.match(/localStorage\.(getItem|setItem)\(DATA\.site\.storageKey/g) || []).length, (shell.match(/localStorage\./g) || []).length);
   // 畫面的檔案裡，計時器都由 clearTimers 管得到
   assert.match(read('game-memory.js'), /function clearTimers\(\)/);
+  // 組數不寫死：程式裡沒有「6 組／12 張」的數字，組數來自 data.js 的照片清單
+  const ui = read('game-memory.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  assert.doesNotMatch(ui, /===\s*12\b|%\s*6\b|length\s*===\s*6\b/);
+  assert.match(ui, /Core\.createGame\(ids\)/);
+});
+
+test('翻牌動畫的時間只在 games.css 的 --g-flip 定義一次；game-memory.js 讀那個值', () => {
+  const css = read('games.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal((css.match(/--g-flip\s*:/g) || []).length, 1);
+  const js = read('game-memory.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  assert.match(js, /getPropertyValue\('--g-flip'\)/);
+  assert.doesNotMatch(js, /FLIP_MS\s*=\s*\d/, 'JS 不再寫一次毫秒數');
+  assert.doesNotMatch(js, /\b450\b/);
 });
 
 test('背面朝上的牌不洩漏答案：程式沒有把照片代號寫進 DOM（data-* 屬性、id、class）', () => {
@@ -144,7 +189,11 @@ test('背面朝上的牌不洩漏答案：程式沒有把照片代號寫進 DOM�
 test('首頁：有一個通往 games.html 的入口，但不載入任何遊戲的 JS／CSS', () => {
   const index = read('index.html');
   assert.equal((index.match(/href="games\.html"/g) || []).length, 1);
-  assert.match(index, /<p class="games-entry">[\s\S]*?data-ui="gamesEntryText"[\s\S]*?<a class="link-arrow" href="games\.html" data-ui="gamesEntryCta"><\/a>\s*<\/p>/);
+  const entry = index.match(/<p class="games-entry">([\s\S]*?)<\/p>/);
+  assert.ok(entry, '找不到 .games-entry');
+  // 入口只有文字與連結：沒有圖示（花朵標記只在頁首字標、favicon、404 頁；遊戲頁的例外不延伸到首頁）
+  assert.match(entry[1], /^\s*<span class="games-entry__text" data-ui="gamesEntryText"><\/span>\s*<a class="link-arrow" href="games\.html" data-ui="gamesEntryCta"><\/a>\s*$/);
+  assert.doesNotMatch(index + read('styles.css'), /games-entry__mark/);
   assert.doesNotMatch(index, /games\.css|games\.js|game-memory/);
   assert.doesNotMatch(read('letter.html'), /games\.css|games\.js|game-memory/);
   assert.doesNotMatch(read('app.js'), /AyakaGames|AyakaMemoryCore/);
@@ -157,6 +206,12 @@ test('games.css：顏色變數定義在 .games-page，不寫進 :root；styles.c
   assert.doesNotMatch(css, /url\(|@import|@font-face/, '不載入任何外部資源');
   assert.doesNotMatch(css, /backdrop-filter|linear-gradient|radial-gradient|conic-gradient/, '沒有玻璃效果與漸層');
   assert.doesNotMatch(css, /transition:\s*all/);
+  assert.doesNotMatch(css, /box-shadow/, '已配對的牌不用 box-shadow 畫框；牌與照片都不加陰影');
+  assert.doesNotMatch(css, /\.game\s*\{[^}]*background/, '遊戲區沒有色帶：牌直接排在頁面底色上');
+  assert.doesNotMatch(css, /\.is-matched::(?:before|after)/, '已配對的牌沒有外框');
+  // 鍵盤說明只在有滑鼠與鍵盤的裝置顯示；其他裝置收成 1px（螢幕閱讀器仍讀得到），不是 display: none
+  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\)\s*\{\s*\.game__hint\s*\{[^}]*position:\s*static/);
+  assert.doesNotMatch(css.replace(/@media print\s*\{[^}]*\}/, ''), /\.game__hint\s*\{[^}]*display:\s*none/);
   const site = read('styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(site, /\.memory-|\.game__|\.games__|--g-/, '遊戲的樣式都放在 games.css');
   assert.match(site, /\.games-entry\s*\{/);
