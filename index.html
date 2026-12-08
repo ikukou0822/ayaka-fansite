@@ -41,7 +41,7 @@
     <p class="noscript" lang="zh-Hant">本網站需要啟用 JavaScript 才能正常顯示。</p>
   </noscript>
 
-  <header class="site-header site-header--nav">
+  <header class="site-header site-header--nav site-menu-host">
     <div class="site-header__inner">
       <a class="brand" href="#top">
         <svg class="brand__mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" focusable="false">
@@ -56,15 +56,20 @@
         <button type="button" class="lang-switch__btn" data-lang="ja" aria-pressed="false" data-ui="langJa" lang="ja"></button>
         <button type="button" class="lang-switch__btn" data-lang="zh" aria-pressed="false" data-ui="langZh" lang="zh-Hant"></button>
       </div>
-      <nav class="site-nav" data-ui-aria-label="navLabel">
-        <ul class="site-nav__list" role="list">
-          <li><a href="#profile" data-ui="navProfile"></a></li>
-          <li><a href="#birthday" data-ui="navBirthday"></a></li>
-          <li><a href="#timeline" data-ui="navTimeline"></a></li>
-          <li><a href="#works" data-ui="navWorks"></a></li>
-          <li><a href="#gallery" data-ui="navGallery"></a></li>
-          <li><a href="#messages" data-ui="navMessages"></a></li>
-          <li><a href="#about" data-ui="navAbout"></a></li>
+      <!-- 導覽：index.html 與 games.html 用同一組八個項目、同樣的順序（node --test 會比對兩頁）。
+           1100px 以上排成一列；較窄時收在「メニュー」選單鈕裡，展開是兩欄的清單（styles.css「導覽與選單」、nav.js）。
+           連結裡的日文是還沒有 JavaScript 時的預設文字（和 data.js 的 ui.nav* 相同），載入後會換成目前的語言。 -->
+      <nav class="site-nav" aria-label="サイトメニュー" data-ui-aria-label="navLabel">
+        <button type="button" class="site-menu__toggle" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu"><span class="site-menu__label" data-ui="menuButton">メニュー</span></button>
+        <ul class="site-nav__list" id="site-menu" role="list">
+          <li><a href="#profile" data-ui="navProfile">プロフィール</a></li>
+          <li><a href="#birthday" data-ui="navBirthday">バースデー</a></li>
+          <li><a href="#timeline" data-ui="navTimeline">ヒストリー</a></li>
+          <li><a href="#works" data-ui="navWorks">作品・雑誌</a></li>
+          <li><a href="#gallery" data-ui="navGallery">フォト</a></li>
+          <li><a href="games.html" data-ui="navGames">ゲーム</a></li>
+          <li><a href="#messages" data-ui="navMessages">メッセージ</a></li>
+          <li><a href="#about" data-ui="navAbout">このサイトについて</a></li>
         </ul>
       </nav>
     </div>
@@ -96,6 +101,18 @@
           </div>
           <figcaption class="hero__caption" id="hero-caption"></figcaption>
         </figure>
+      </div>
+    </section>
+
+    <!-- 最新情報／最新消息（data.js 的 news）：由新到舊，只顯示最新的幾則（site.newsCount）。不在導覽的八個項目裡：它就在主視覺正下方。
+         沒有資料時整個區塊隱藏。只有文字與官方頁面的連結 -->
+    <section id="news" class="section section--soft news-section" aria-labelledby="news-title" tabindex="-1">
+      <div class="section__inner">
+        <header class="section__head">
+          <h2 class="section__title" id="news-title" data-ui="newsTitle"></h2>
+          <p class="section__lead" data-ui="newsLead"></p>
+        </header>
+        <ol class="news" id="news-list" role="list"></ol>
       </div>
     </section>
 
@@ -308,6 +325,7 @@
   <script src="data.js"></script>
   <script src="countdown.js"></script>
   <script src="share.js"></script>
+  <script src="nav.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

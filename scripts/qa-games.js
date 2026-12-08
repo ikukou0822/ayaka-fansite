@@ -226,7 +226,9 @@ async function runAxe(page, name) {
           const board = document.querySelector('.memory-board').getBoundingClientRect();
           const status = document.querySelector('.memory-status').getBoundingClientRect();
           const restart = document.querySelector('#memory-restart');
-          const langBtn = document.querySelector('.lang-switch').getBoundingClientRect();
+          // 2026-12-08：頁首加了導覽。1100px 以上最右邊是語言鈕；比它窄的時候最右邊是選單鈕（語言鈕在它左邊）
+          const menuBtn = document.getElementById('site-menu-toggle').getBoundingClientRect();
+          const langBtn = menuBtn.width > 0 ? menuBtn : document.querySelector('.lang-switch').getBoundingClientRect();
           const top = (sel) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().top + window.scrollY) : null; };
           const rowTops = Array.from(new Set(rects.map((r) => Math.round(r.top)))).sort((a, b) => a - b);
           const game = document.querySelector('.game');
@@ -274,10 +276,11 @@ async function runAxe(page, name) {
         ok(`cards are 4:5 like the photos @${width} (${lang})`, m.ratio.every((r) => Math.abs(r - 0.8) < 0.01), JSON.stringify(m.ratio.slice(0, 2)));
         if (PAIRS <= 6) { ok(`status row and the whole board fit in one screen @${width} (${lang})`, m.statusToBoardBottom <= m.vh, JSON.stringify({ need: m.statusToBoardBottom, vh: m.vh })); }
         ok(`cards are not so large that two rows no longer fit on one screen @${width} (${lang})`, m.statusToSecondRowBottom <= m.vh, JSON.stringify({ need: m.statusToSecondRowBottom, vh: m.vh }));
-        ok(`language switch sits at the right edge of the header @${width} (${lang})`, m.langRight >= Math.min(m.iw, 1080 + (m.iw - 1080) / 2) - 40, String(m.langRight));
+        ok(`language switch${width < 1100 ? ' and menu button sit' : ' sits'} at the right edge of the header @${width} (${lang})`, m.langRight >= Math.min(m.iw, 1080 + (m.iw - 1080) / 2) - 40, String(m.langRight));
         ok(`page title, game title and rule come from data.js @${width} (${lang})`, m.h1 === UI.gamesTitle[lang] && m.h2 === UI.memoryTitle[lang] && m.rule === UI.memoryRule[lang] && m.title === UI.gamesDocTitle[lang] && m.h1s === 1, JSON.stringify({ h1: m.h1, h2: m.h2, rule: m.rule, title: m.title }));
         ok(`html lang follows the language @${width} (${lang})`, m.lang === (lang === 'zh' ? 'zh-Hant' : 'ja'), m.lang);
-        ok(`header like the letter page (brand links home, not sticky), back link and footer present @${width} (${lang})`, m.brandHref === 'index.html' && m.back === 'index.html' && m.headerPosition === 'static' && m.footer, JSON.stringify({ b: m.brandHref, back: m.back, pos: m.headerPosition, f: m.footer }));
+        // 2026-12-08：頁首仍然不固定；position 從 static 改成 relative，展開的選單才能貼著頁首下緣定位
+        ok(`header like the letter page (brand links home, not sticky), back link and footer present @${width} (${lang})`, m.brandHref === 'index.html' && m.back === 'index.html' && (m.headerPosition === 'static' || m.headerPosition === 'relative') && m.footer, JSON.stringify({ b: m.brandHref, back: m.back, pos: m.headerPosition, f: m.footer }));
         ok(`exactly one game section, no placeholders @${width} (${lang})`, m.sections === 1, String(m.sections));
         if (lang === 'ja' && [320, 390, 768, 1440].includes(width)) { await shot(page, `start-ja-light-${width}`); }
       }
@@ -304,7 +307,7 @@ async function runAxe(page, name) {
       ok('CSP meta is identical to index.html (incl. trusted types)', sec.csp === CSP && indexCsp.includes(`content="${CSP}"`), sec.csp);
       ok('referrer policy is no-referrer', sec.referrer === 'no-referrer', sec.referrer);
       ok('no inline scripts, <style> elements, style attributes or on* attributes', sec.inlineScripts === 0 && sec.styleEls === 0 && sec.styleAttrs === 0 && sec.onAttrs === 0, JSON.stringify(sec));
-      ok('scripts and styles are the expected same-site files', JSON.stringify(sec.scripts) === JSON.stringify(['data.js', 'games.js', 'game-memory-core.js', 'game-memory.js']) && JSON.stringify(sec.styles) === JSON.stringify(['styles.css', 'games.css']), JSON.stringify([sec.scripts, sec.styles]));
+      ok('scripts and styles are the expected same-site files', JSON.stringify(sec.scripts) === JSON.stringify(['data.js', 'nav.js', 'games.js', 'game-memory-core.js', 'game-memory.js']) && JSON.stringify(sec.styles) === JSON.stringify(['styles.css', 'games.css']), JSON.stringify([sec.scripts, sec.styles]));
 
       // 玩一整局，再看整段期間的請求、CSP 違規、console、儲存空間
       const ex = await explore(page, clickFlip);
@@ -714,13 +717,15 @@ async function runAxe(page, name) {
       const focusIndex = () => page.evaluate(() => Array.from(document.querySelectorAll('.memory-card')).indexOf(document.activeElement));
       // Tab 從頁面開頭走到第一張牌
       const tabStops = [];
-      for (let i = 0; i < 12; i++) {
+      // 2026-12-08：頁首多了導覽。窄畫面多一站（選單鈕，收起時八個項目不在 Tab 順序裡）；1100px 以上多八站（八個項目）
+      for (let i = 0; i < 18; i++) {
         await page.keyboard.press('Tab');
         const where = await page.evaluate(() => { const el = document.activeElement; return el.classList.contains('memory-card') ? 'card' : (el.id || el.className || el.tagName); });
         tabStops.push(where);
         if (where === 'card') { break; }
       }
-      ok(`keyboard: Tab reaches the first card right after skip link, brand and the two language buttons (no restart button yet) @${width}`, tabStops[tabStops.length - 1] === 'card' && (await focusIndex()) === 0 && tabStops.length === 5, JSON.stringify(tabStops));
+      // 2026-12-08：頁首多了導覽——窄畫面是一顆選單鈕，1100px 以上是八個項目；翻第一張牌之前沒有「再玩一次」
+      ok(`keyboard: Tab reaches the first card right after skip link, brand, the two language buttons and ${width < 1100 ? 'the menu button' : 'the eight navigation items'} (no restart button yet) @${width}`, tabStops[tabStops.length - 1] === 'card' && (await focusIndex()) === 0 && tabStops.length === (width < 1100 ? 6 : 13), JSON.stringify(tabStops));
       const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor, visible: document.activeElement.matches(':focus-visible') }; });
       ok(`keyboard: the focused card has a clear 3px focus ring @${width}`, ring.visible && ring.style === 'solid' && ring.width === '3px', JSON.stringify(ring));
       // 方向鍵
@@ -908,17 +913,17 @@ async function runAxe(page, name) {
         const a = p.querySelector('a'); const r = a.getBoundingClientRect(); const pr = p.getBoundingClientRect();
         const grid = document.querySelector('#gallery-grid'); const call = document.querySelector('#gallery-call');
         return {
-          count: document.querySelectorAll('a[href="games.html"]').length, inGallery: !!p.closest('#gallery'),
+          count: document.querySelectorAll('a[href="games.html"]').length, inLine: document.querySelectorAll('.games-entry a[href="games.html"]').length, inGallery: !!p.closest('#gallery'),
           afterGrid: !!(grid.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING), beforeCall: !!(p.compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING),
           text: p.querySelector('.games-entry__text').textContent, cta: a.textContent, href: a.getAttribute('href'), linkH: Math.round(r.height), w: Math.round(pr.width), right: Math.round(pr.right), iw: window.innerWidth,
           isCard: getComputedStyle(p).borderTopWidth !== '0px' || getComputedStyle(p).boxShadow !== 'none' || getComputedStyle(p).backgroundColor !== 'rgba(0, 0, 0, 0)',
           icons: p.querySelectorAll('svg, img, picture, [class*="mark"]').length, children: p.children.length, childTags: Array.from(p.children).map((c) => c.tagName).join(),
           pseudo: [getComputedStyle(p, '::before').content, getComputedStyle(p, '::after').content, getComputedStyle(p.querySelector('.games-entry__text'), '::before').content].join(), bgImage: getComputedStyle(p).backgroundImage,
-          sw: document.documentElement.scrollWidth,
+          nav: document.querySelectorAll('.site-nav__list a').length, sw: document.documentElement.scrollWidth,
         };
       });
-      ok(`home: one entry line under the event photos (before the call photos) with text and link from data.js @${width}`, !!entry && entry.count === 1 && entry.inGallery && entry.afterGrid && entry.beforeCall && entry.text === UI.gamesEntryText.ja && entry.cta === UI.gamesEntryCta.ja && entry.href === 'games.html', JSON.stringify(entry));
-      ok(`home: the entry is a plain line (not a card), tappable (>= 40px), within the page @${width}`, !!entry && !entry.isCard && entry.linkH >= 40 && entry.right <= entry.iw && entry.sw <= entry.iw, JSON.stringify(entry));
+      ok(`home: one entry line under the event photos (before the call photos) with text and link from data.js @${width}`, !!entry && entry.count === 2 /* 2026-12-08：導覽的「ゲーム」加上這一行 */ && entry.inLine === 1 && entry.inGallery && entry.afterGrid && entry.beforeCall && entry.text === UI.gamesEntryText.ja && entry.cta === UI.gamesEntryCta.ja && entry.href === 'games.html', JSON.stringify(entry));
+      ok(`home: the entry is a plain line (not a card), tappable (>= 40px), within the page; navigation has 8 items @${width}`, !!entry && !entry.isCard && entry.linkH >= 40 && entry.right <= entry.iw && entry.sw <= entry.iw && entry.nav === 8, JSON.stringify(entry));
       ok(`home: the entry has no icon — only the sentence and the link @${width}`, !!entry && entry.icons === 0 && entry.children === 2 && entry.childTags === 'SPAN,A' && entry.pseudo === 'none,none,none' && entry.bgImage === 'none', JSON.stringify(entry && { icons: entry.icons, tags: entry.childTags, pseudo: entry.pseudo }));
       ok(`home: the entry text is the agreed wording @${width}`, !!entry && entry.text === 'イベントの写真を使った、絵合わせのゲームもあります。' && entry.cta === '写真の絵合わせで遊ぶ', JSON.stringify(entry && [entry.text, entry.cta]));
       const loaded = page.__requests.filter((u) => /games\.css|games\.js|game-memory/.test(u));
@@ -1014,6 +1019,12 @@ async function runAxe(page, name) {
       await shot(page, 'image-error-ja-light-375');
       await runAxe(page, 'image error ja-light-375');
       await context.close();
+    }
+    /* ---------- 導覽與選單（2026-12-08）：檢查都在 scripts/qa-nav.js ---------- */
+    try {
+      await require('./qa-nav.js').games({ browser, baseUrl, outDir, ok, report, axeSource });
+    } catch (e) {
+      report.fail.push('nav checks crashed: ' + (e.stack || e.message));
     }
   } catch (e) {
     report.fail.push('runner crashed: ' + (e.stack || e.message));

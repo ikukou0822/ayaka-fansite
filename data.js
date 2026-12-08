@@ -7,7 +7,7 @@
    - 照片資料的格式和 photos/photos.json 完全相同（src、date、alt_ja、alt_zh、width、height），
      可以直接從 photos.json 複製貼上。
    - 不確定的資料請保持 null，不要自己猜（個人資料的 null 欄位不會顯示在網頁上，確認後填入就會出現）。
-   - 公開資料（個人資料、興趣、作品、訪談、年表、官方連結）都要有出處：在該筆資料加上 sources: ['代號']，
+   - 公開資料（最新消息、個人資料、興趣、作品、訪談、年表、官方連結）都要有出處：在該筆資料加上 sources: ['代號']，
      代號對應最下面的 sources 清單（來源名稱、網址、刊登日期、查證日期）。
    ===================================================================== */
 window.SITE_DATA = {
@@ -26,6 +26,8 @@ window.SITE_DATA = {
     // 照片的 WebP 版本：true 時會載入 photos/xxx-480.webp、xxx-800.webp、xxx-full.webp（用 scripts/make_images.py 產生）
     // 換了照片但還沒重新產生 WebP 時，先改成 false，網站就只用 JPEG。
     webp: true,
+    // 首頁「最新情報／最新消息」顯示最新的幾則（下面的 news 可以放更多，超過的不顯示）
+    newsCount: 3,
     title: {
       ja: 'AYAKA（彩花）非公式応援サイト｜NiziU',
       zh: 'AYAKA（彩花）非官方應援網站｜NiziU'
@@ -67,14 +69,23 @@ window.SITE_DATA = {
     langLabel:       { ja: '言語を選択', zh: '選擇語言' },
     langJa:          { ja: '日本語', zh: '日本語' },
     langZh:          { ja: '繁體中文', zh: '繁體中文' },
-    navLabel:        { ja: 'ページ内ナビゲーション', zh: '頁內導覽' },
+    // 導覽（index.html 與 games.html 共用，八項、順序固定）。日文這一欄和兩頁 HTML 裡的預設文字相同
+    // （還沒有 JavaScript 時顯示的就是那些字；改這裡的日文時，兩頁的 <nav> 也要一起改，node --test 會檢查）。
+    // menuButton 是較窄的畫面上打開導覽的按鈕。
+    navLabel:        { ja: 'サイトメニュー', zh: '網站選單' },
+    menuButton:      { ja: 'メニュー', zh: '選單' },
     navProfile:      { ja: 'プロフィール', zh: '個人資料' },
     navBirthday:     { ja: 'バースデー', zh: '生日倒數' },
     navTimeline:     { ja: 'ヒストリー', zh: '年表' },
-    navWorks:        { ja: '作品', zh: '作品' },
+    navWorks:        { ja: '作品・雑誌', zh: '作品與雜誌' },
     navGallery:      { ja: 'フォト', zh: '相簿' },
+    navGames:        { ja: 'ゲーム', zh: '小遊戲' },
     navMessages:     { ja: 'メッセージ', zh: '應援留言' },
     navAbout:        { ja: 'このサイトについて', zh: '關於本站' },
+
+    // 最新情報／最新消息（主視覺下面的小區塊；內容在下面的 news）
+    newsTitle:       { ja: '最新情報', zh: '最新消息' },
+    newsLead:        { ja: 'AYAKAの出演や掲載の情報を、公式の発表をもとに載せています。', zh: '彩花的演出與刊載資訊，依官方公告整理。' },
 
     profileTitle:    { ja: 'プロフィール', zh: '個人資料' },
     profileLead:     { ja: '確認できている情報だけを載せています。', zh: '只放已經確認的資訊。' },
@@ -251,6 +262,48 @@ window.SITE_DATA = {
       }
     ]
   },
+
+  /* ---------- 最新情報／最新消息（首頁主視覺下面的小區塊） ----------
+     只放「官方公告查得到」的消息（NiziU 官方網站、Sony Music 官方網站的媒體資訊頁等）；不寫傳聞、預測或自己的感想。
+     date     'YYYY-MM-DD'（播出、公開或發售的日期）
+     text     一句話，日文與中文各一；只寫公告上有的事實
+     sources  出處的代號（對應最下面的 sources），至少一個；連結文字會是來源名稱
+     要新增時在陣列裡加一筆即可（放在哪裡都可以）：網頁會依日期由新到舊排，只顯示最新的幾則（上面的 site.newsCount）。
+     舊的不用刪。做法與查證規則見 README 的「怎麼新增一則最新消息」。 */
+  news: [
+    // ↓ 這三則由站主的助理在 2026-12-08 對照 Sony Music 官方網站的媒體資訊頁核對過
+    {
+      date: '2026-11-28',
+      text: {
+        ja: 'フジテレビ「新しいカギ」に、AYAKAとNINAがインタビュー出演しました。',
+        zh: 'AYAKA 與 NINA 在富士電視台《新しいカギ》接受訪問。'
+      },
+      sources: ['sony-media']
+    },
+    {
+      date: '2026-11-19',
+      text: {
+        ja: 'Netflix公式ビデオポッドキャスト『ポッドフリックス -秘密の発信局-』に、MAYA・AYAKA・MIIHIが出演しました。',
+        zh: 'MAYA、AYAKA、MIIHI 登上 Netflix 官方影音 Podcast《ポッドフリックス -秘密の発信局-》。'
+      },
+      sources: ['sony-media']
+    },
+    {
+      date: '2026-07-03',
+      text: {
+        ja: 'TBS「それSnow Manにやらせて下さい」の“完コピダンスバトル”に、MAKO・MAYA・RIKU・AYAKA・MAYUKA・MIIHIが出演しました。',
+        zh: 'MAKO、MAYA、RIKU、AYAKA、MAYUKA、MIIHI 登上 TBS《それSnow Manにやらせて下さい》的「完コピダンスバトル」單元。'
+      },
+      sources: ['sony-media']
+    }
+    /* 新增範例：
+    {
+      date: '2027-01-01',
+      text: { ja: '（公式の発表にある事実を一文で）', zh: '（官方公告上的事實，一句話）' },
+      sources: ['出處的代號']
+    },
+    */
+  ],
 
   /* ---------- 年表 ----------
      date 可以寫 'YYYY-MM-DD'、'YYYY-MM' 或 'YYYY'；不確定日期時寫 null。請照日期由早到晚排列，同一天不要重複。
