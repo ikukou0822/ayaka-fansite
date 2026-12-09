@@ -631,6 +631,9 @@ async function runAxe(page, name) {
       await finish(page, ex.order, clickFlip, 1);             // 至少一組已配對
       const left = (await cardsState(page)).findIndex((c) => !c.matched);
       await clickFlip(page, left);                             // 再翻開一張（還沒配對）
+      // 剛翻回背面的牌，要等翻轉動畫結束（約半秒）才把照片從 DOM 拿掉。先等這件事做完，再記下「切換前」的樣子：
+      // 不等的話，機器忙的時候照片可能剛好在兩次讀取之間被拿掉，會被誤判成切換語言改了牌的狀態（和語言無關）
+      await page.waitForFunction(() => !document.querySelector('.memory-card:not(.is-up) img'), null, { timeout: 4000 });
       const beforeCards = await cardsState(page);
       const beforeSt = await statusState(page);
       // 記下切換語言時播報區被寫進了什麼（螢幕閱讀器會唸的是「新增的文字」）
