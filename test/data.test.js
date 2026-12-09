@@ -325,7 +325,7 @@ test('雜誌：每一筆的必要欄位齊全，日文與中文都不是空字�
   }
 });
 
-test('雜誌：內容規則——介紹文不含網址或圖片、不寫成本人發言、每句日文以「。」結尾；NAILEX 不寫「初」；ch FILES 只顯示日期、期別不補年份', () => {
+test('雜誌：內容規則——介紹文不含網址或圖片、不寫成本人發言、每句日文以「。」結尾；NAILEX 與 anan 不寫「初」；ch FILES 只顯示日期、期別照出版社目錄', () => {
   for (const mag of DATA.magazines) {
     const all = [mag.text.ja, mag.text.zh, mag.form.ja, mag.form.zh, mag.issue.ja, mag.issue.zh].join('\n');
     assert.doesNotMatch(all, /https?:\/\/|www\.|\.(jpe?g|png|webp|gif|svg|avif)\b/i, `${mag.id}：介紹文裡不放網址或圖片`);
@@ -335,9 +335,18 @@ test('雜誌：內容規則——介紹文不含網址或圖片、不寫成本�
   }
   const nailex = DATA.magazines.find((mag) => mag.id === 'nailex-2026-06-se');
   assert.doesNotMatch(nailex.text.ja + nailex.text.zh + nailex.form.ja + nailex.form.zh, /初|第一次|首次/, 'NAILEX：官方頁面沒有寫「初」');
+  // anan：Sony Music 的公告寫「初登場」，但同一份清單另有 2020 年 7 月的 anan（Nizi Project 的特輯），
+  // 出版社的該期頁面也沒有寫「初」——來源支持的範圍有疑問，所以不寫（2026-12-09）
+  const anan = DATA.magazines.find((mag) => mag.id === 'anan-2339-se');
+  assert.doesNotMatch(anan.text.ja + anan.text.zh + anan.form.ja + anan.form.zh, /初|第一次|首次/, 'anan：不寫「初登場」');
+  assert.equal(anan.official, 'anan-2339-cute', 'anan：主要來源是出版社的該期頁面');
+  assert.deepEqual(anan.sources, ['anan-2339-cool', 'sony-media']);
+  // ch FILES：期別照出版社的各期介紹頁（「2022年1月号（12月20日発行）」）。期別的 2022 和日期欄位的 2021-12-20 是兩回事
   const chfiles = DATA.magazines.find((mag) => mag.id === 'chfiles-2021-12');
-  assert.equal(chfiles.issue.ja, '1月号', 'ch FILES 的期別官方沒有寫年份，不要自己補');
-  assert.equal(chfiles.issue.zh, '1 月號');
+  assert.equal(chfiles.issue.ja, '2022年1月号', 'ch FILES 的期別照出版社目錄');
+  assert.equal(chfiles.issue.zh, '2022 年 1 月號');
+  assert.equal(chfiles.date, '2021-12-20', 'ch FILES 的日期是發行日，不要改成期別的年月');
+  assert.equal(chfiles.official, 'chfiles-lineup', 'ch FILES：主要來源是出版社的各期介紹頁');
   assert.equal(chfiles.dateOnly, true, 'ch FILES 是免費刊物，沒有「發售」：只顯示日期');
   assert.deepEqual(DATA.magazines.filter((mag) => mag.dateOnly).map((mag) => mag.id), ['chfiles-2021-12']);
   // 一覽上方的說明只講排序（有一筆不是發售日，不能說「日期是發售日」）

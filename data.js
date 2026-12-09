@@ -16,7 +16,7 @@ window.SITE_DATA = {
   site: {
     defaultLang: 'ja',                       // 預設語言：'ja' 或 'zh'
     storageKey: 'ayaka-fansite:lang',        // 記住語言用的 localStorage 鍵名
-    lastUpdated: '2026-12-08',               // 頁尾「最後更新」日期（YYYY-MM-DD）
+    lastUpdated: '2026-12-09',               // 頁尾「最後更新」日期（YYYY-MM-DD）
     birthday: { year: 2003, month: 6, day: 20 }, // 生日（以日本時間計算）
     url: 'https://ikukou0822.github.io/ayaka-fansite/', // 網站網址（分享預覽用；index.html、letter.html 的 canonical 與 og: 標籤也要一起改）
     // 「合言葉のページ」（私密區）的網址：把 backend/ 裡訪客端的 https 網址填在這裡，
@@ -600,11 +600,11 @@ window.SITE_DATA = {
       issue: { ja: '2339号 スペシャルエディション（CUTE ver.／COOL ver.）', zh: '第 2339 期 Special Edition（CUTE ver.／COOL ver.）' },
       form: { ja: 'NiziUの表紙（2種類）', zh: 'NiziU 封面（兩款）' },
       text: {
-        ja: 'NiziUがananに初めて登場した号です。スペシャルエディションは「CUTE ver.」と「COOL ver.」の2種類で、表紙と誌面のカットが異なります。',
-        zh: '這一期是 NiziU 第一次登上《anan》。Special Edition 有「CUTE ver.」與「COOL ver.」兩款，兩款的封面與內頁照片各不相同。'
+        ja: 'NiziUがスペシャルエディションの表紙を飾った号です。スペシャルエディションは「CUTE ver.」と「COOL ver.」の2種類で、表紙とNiziUのグラビアが異なります。インタビューの内容は同じです。',
+        zh: '這一期的 Special Edition 由 NiziU 擔任封面。Special Edition 有「CUTE ver.」與「COOL ver.」兩款，封面與 NiziU 的照片頁各不相同，訪談內容相同。'
       },
-      official: 'sony-media',
-      sources: []
+      official: 'anan-2339-cute',
+      sources: ['anan-2339-cool', 'sony-media']
     },
     {
       id: 'nylon-niziu-issue-2023',
@@ -638,17 +638,18 @@ window.SITE_DATA = {
       id: 'chfiles-2021-12',
       group: 'group',
       date: '2021-12-20',
-      // 免費雜誌沒有「發售」：這個日期是 Sony Music 媒體頁公告的日期，所以只顯示日期
+      // 免費雜誌沒有「發售」：這個日期是出版社目錄上的發行日（「2022年1月号（12月20日発行）」），
+      // Sony Music 媒體頁記的也是同一天，所以只顯示日期。期別的年份（2022）也是照出版社目錄寫的，和日期的 2021 是兩回事
       dateOnly: true,
       name: 'ch FILES',
-      issue: { ja: '1月号', zh: '1 月號' },
+      issue: { ja: '2022年1月号', zh: '2022 年 1 月號' },
       form: { ja: 'NiziUの表紙・特集（フリーマガジン）', zh: 'NiziU 封面、特輯（免費雜誌）' },
       text: {
         ja: '全国の高校図書館で無料配布された、高校生参加型のフリーマガジンです。NiziUが表紙と特集に登場しました。',
         zh: '《ch FILES》是高中生參與的免費雜誌，這一期在日本全國的高中圖書館發送，封面與特輯都是 NiziU。'
       },
-      official: 'sony-media',
-      sources: []
+      official: 'chfiles-lineup',
+      sources: ['sony-media']
     },
     {
       id: 'mensnonno-2021-12-se',
@@ -923,7 +924,11 @@ window.SITE_DATA = {
     'nylon-global-issue':       { name: 'NYLON JAPAN', url: 'https://www.nylon.jp/global_issue', published: null, checked: '2026-12-08' },
     'kodansha-vivi-2020-11-16': { name: { ja: '講談社のプレスリリース（PR TIMES）', zh: '講談社新聞稿（PR TIMES）' }, url: 'https://prtimes.jp/main/html/rd/p/000002908.000001719.html', published: '2020-11-16', checked: '2026-12-08' },
     'cancam-2020-11-13':        { name: 'CanCam.jp', url: 'https://cancam.jp/cancam202101', published: '2020-11-13', checked: '2026-12-08' },
-    'sony-media':               { name: { ja: 'Sony Music（メディア情報）', zh: 'Sony Music（媒體資訊）' }, url: 'https://www.sonymusic.co.jp/artist/niziu/media/', published: null, checked: '2026-12-08' },
+    'sony-media':               { name: { ja: 'Sony Music（メディア情報）', zh: 'Sony Music（媒體資訊）' }, url: 'https://www.sonymusic.co.jp/artist/niziu/media/', published: null, checked: '2026-12-09' },
+    // 2026-12-09 補的出版社頁面：anan 的兩款 Special Edition（Magazine House 的官方網站）、ch FILES 的各期介紹
+    'anan-2339-cute':           { name: { ja: 'マガジンハウス公式サイト（CUTE ver.）', zh: 'Magazine House 官方網站（CUTE ver.）' }, url: 'https://magazineworld.jp/products/9784838755998', published: null, checked: '2026-12-09' },
+    'anan-2339-cool':           { name: { ja: 'マガジンハウス公式サイト（COOL ver.）', zh: 'Magazine House 官方網站（COOL ver.）' }, url: 'https://magazineworld.jp/products/9784838755981', published: null, checked: '2026-12-09' },
+    'chfiles-lineup':           { name: { ja: 'ch FILES公式サイト', zh: 'ch FILES 官方網站' }, url: 'https://www.ch-files.net/lineup/', published: null, checked: '2026-12-09' },
     'nikkei-ent-2021':          { name: { ja: '日経エンタテインメント！ バックナンバー', zh: '日経エンタテインメント！各期一覽' }, url: 'https://project.nikkeibp.co.jp/ent/archives/2021/', published: null, checked: '2026-12-08' },
     'condenast-vogue-2020-12-23':{ name: { ja: 'コンデナスト・ジャパンのプレスリリース（PR TIMES）', zh: 'Condé Nast Japan 新聞稿（PR TIMES）' }, url: 'https://prtimes.jp/main/html/rd/p/000000754.000000930.html', published: '2020-12-23', checked: '2026-12-08' },
     'mensnonno-2021-10-28':     { name: 'MEN\'S NON-NO WEB', url: 'https://www.mensnonno.jp/information/news/132814/', published: '2021-10-28', checked: '2026-12-08' },

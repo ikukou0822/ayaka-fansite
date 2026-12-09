@@ -70,7 +70,7 @@ test('news：沒有重複的消息；日期不晚於今天之後一年（防止�
 test('news：出處用的來源代號 sony-media（名稱和網站既有的 Sony Music 來源同一種寫法）', () => {
   assert.deepEqual(DATA.sources['sony-media'], {
     name: { ja: 'Sony Music（メディア情報）', zh: 'Sony Music（媒體資訊）' },
-    url: 'https://www.sonymusic.co.jp/artist/niziu/media/', published: null, checked: '2026-12-08',
+    url: 'https://www.sonymusic.co.jp/artist/niziu/media/', published: null, checked: '2026-12-09',
   });
 });
 

@@ -1344,7 +1344,8 @@ async function switchLang(page, lang) {
         // 連結的無障礙名稱不重複（文字相同的來源靠雜誌名＋期別分辨）；同一筆裡看得到的文字也不重複
         const names = m.items.flatMap((i) => i.names);
         const dupNames = names.filter((n, idx) => names.indexOf(n) !== idx);
-        ok(`magazines: all ${names.length} links have distinct accessible names ${tag}`, names.length === 30 && dupNames.length === 0, JSON.stringify(dupNames.slice(0, 3)));
+        // 33 個連結：2026-12-09 起 anan 多了出版社的兩個頁面（CUTE／COOL）、ch FILES 多了出版社的各期介紹頁（原本 30 個）
+        ok(`magazines: all ${names.length} links have distinct accessible names ${tag}`, names.length === 33 && dupNames.length === 0, JSON.stringify(dupNames.slice(0, 3)));
         const dupVisible = m.items.filter((i) => new Set(i.links.map((l) => l.text)).size !== i.links.length).map((i) => i.id);
         ok(`magazines: within one entry no two links show the same text (the two NAILEX pages can be told apart) ${tag}`, dupVisible.length === 0, JSON.stringify(dupVisible));
         // 只給螢幕閱讀器的文字裡，日文（假名）一定在 lang="ja" 裡面；中文介面時日文雜誌名整個標 lang="ja"
