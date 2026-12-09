@@ -719,8 +719,10 @@ window.SITE_DATA = {
         ja: 'NiziUが表紙に登場しました。撮影は蜷川実花さんです。',
         zh: 'NiziU 登上封面，由蜷川實花拍攝。'
       },
-      official: 'sony-media',
-      sources: []
+      // 出版社（朝日新聞出版）的該期頁面是網站主人 2026-12-09 找到並確認的；查證用的工具打不開這個網域，
+      // 上面的文字當初是對照 Sony Music 媒體資訊頁寫的，這次沒有更動
+      official: 'asahi-aera-2020-12-07',
+      sources: ['sony-media']
     },
     {
       id: 'cancam-2021-01',
@@ -929,6 +931,8 @@ window.SITE_DATA = {
     'anan-2339-cute':           { name: { ja: 'マガジンハウス公式サイト（CUTE ver.）', zh: 'Magazine House 官方網站（CUTE ver.）' }, url: 'https://magazineworld.jp/products/9784838755998', published: null, checked: '2026-12-09' },
     'anan-2339-cool':           { name: { ja: 'マガジンハウス公式サイト（COOL ver.）', zh: 'Magazine House 官方網站（COOL ver.）' }, url: 'https://magazineworld.jp/products/9784838755981', published: null, checked: '2026-12-09' },
     'chfiles-lineup':           { name: { ja: 'ch FILES公式サイト', zh: 'ch FILES 官方網站' }, url: 'https://www.ch-files.net/lineup/', published: null, checked: '2026-12-09' },
+    // AERA 2020年12月7日号：出版社（朝日新聞出版）的該期頁面。網站主人 2026-12-09 提供並確認（查證工具打不開這個網域）
+    'asahi-aera-2020-12-07':    { name: { ja: '朝日新聞出版公式サイト', zh: '朝日新聞出版官方網站' }, url: 'https://publications.asahi.com/product/22390.html', published: null, checked: '2026-12-09' },
     'nikkei-ent-2021':          { name: { ja: '日経エンタテインメント！ バックナンバー', zh: '日経エンタテインメント！各期一覽' }, url: 'https://project.nikkeibp.co.jp/ent/archives/2021/', published: null, checked: '2026-12-08' },
     'condenast-vogue-2020-12-23':{ name: { ja: 'コンデナスト・ジャパンのプレスリリース（PR TIMES）', zh: 'Condé Nast Japan 新聞稿（PR TIMES）' }, url: 'https://prtimes.jp/main/html/rd/p/000000754.000000930.html', published: '2020-12-23', checked: '2026-12-08' },
     'mensnonno-2021-10-28':     { name: 'MEN\'S NON-NO WEB', url: 'https://www.mensnonno.jp/information/news/132814/', published: '2021-10-28', checked: '2026-12-08' },

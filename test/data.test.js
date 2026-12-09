@@ -347,6 +347,13 @@ test('雜誌：內容規則——介紹文不含網址或圖片、不寫成本�
   assert.equal(chfiles.issue.zh, '2022 年 1 月號');
   assert.equal(chfiles.date, '2021-12-20', 'ch FILES 的日期是發行日，不要改成期別的年月');
   assert.equal(chfiles.official, 'chfiles-lineup', 'ch FILES：主要來源是出版社的各期介紹頁');
+  // AERA：出版社的該期頁面由網站主人提供（2026-12-09）；只連 Sony Music 媒體資訊頁的剩下 mini 一筆
+  const aera = DATA.magazines.find((mag) => mag.id === 'aera-2020-12-07');
+  assert.equal(aera.official, 'asahi-aera-2020-12-07', 'AERA：主要來源是出版社的該期頁面');
+  assert.deepEqual(aera.sources, ['sony-media']);
+  assert.equal(DATA.sources['asahi-aera-2020-12-07'].url, 'https://publications.asahi.com/product/22390.html');
+  const sonyOnly = DATA.magazines.filter((mag) => mag.official === 'sony-media' && mag.sources.length === 0).map((mag) => mag.id);
+  assert.deepEqual(sonyOnly, ['mini-2021-01'], '只連 Sony Music 媒體資訊頁的項目有變動時，README 與 TASKS 的紀錄要一起改');
   assert.equal(chfiles.dateOnly, true, 'ch FILES 是免費刊物，沒有「發售」：只顯示日期');
   assert.deepEqual(DATA.magazines.filter((mag) => mag.dateOnly).map((mag) => mag.id), ['chfiles-2021-12']);
   // 一覽上方的說明只講排序（有一筆不是發售日，不能說「日期是發售日」）
