@@ -435,9 +435,15 @@ B 的必要項目、C-1、C-2 做完之後才開始（ACCEPTANCE.md 的總檢查
 
 ## 之後更新程式
 
-拿到新的 bundle 之後，在部署目錄裡把新的 commit 取進來，並停在它上面：
+更新要在**原本用來部署的那個資料夾**裡做（階段 0 建立的 `~/ayaka-room-deploy`）。指令分兩個位置執行：
+
+- **repo 的根目錄**（`~/ayaka-room-deploy`）：取進新的 commit、核對版本與差異。
+- **`backend/`**（`~/ayaka-room-deploy/backend`）：安裝、測試、`deploy`，以及各階段裡其他的指令（階段 0 的 `cd backend` 之後都在這裡）。
+
+拿到新的 bundle 之後，在**根目錄**把新的 commit 取進來，並停在它上面：
 
 ```bash
+cd ~/ayaka-room-deploy
 BUNDLE=~/Downloads/<新的 bundle 檔名>
 git fetch "$BUNDLE" private-backend
 git checkout --detach FETCH_HEAD
@@ -447,42 +453,212 @@ git status --short --branch
 
 `git rev-parse HEAD` 要和新的交付說明寫的 commit 一樣；`git status --short --branch` 是 `## HEAD (no branch)`，加上兩個 `wrangler.jsonc`（之前填的 `database_id`）。
 
-兩個 `wrangler.jsonc` 裡填的 `database_id` 是還沒提交的修改，切換時 git 會保留。它如果說這兩個檔案會被覆蓋而不肯切換，先把 `database_id` 記下來，在 `backend/` 裡用 `git checkout -- visitor/wrangler.jsonc admin/wrangler.jsonc` 還原，切換之後再填回去。
+兩個 `wrangler.jsonc` 裡填的 `database_id` 是還沒提交的修改，切換時 git 會保留。它如果說這兩個檔案會被覆蓋而不肯切換，先把 `database_id` 記下來，在根目錄用 `git checkout -- backend/visitor/wrangler.jsonc backend/admin/wrangler.jsonc` 還原，切換之後再填回去。
 
-接著重新執行[階段 3](#階段-3部署兩個服務)的兩個 `deploy` 指令；金鑰、資料庫與照片都不受影響。資料表結構有新增（`migrations/` 多了檔案）時，先執行階段 2 的 `d1 migrations apply`。**重新部署之後，B 區要用新的 commit 重做一次。**
+接著到 `backend/`（`cd ~/ayaka-room-deploy/backend`），重新執行[階段 3](#階段-3部署兩個服務)的兩個 `deploy` 指令；金鑰、資料庫與照片都不受影響。資料表結構有新增（`migrations/` 多了檔案）時，先執行階段 2 的 `d1 migrations apply`。**重新部署之後，B 區要用新的 commit 重做一次。**
 
 ### 2026-12-09 的更新：只接受 https
 
-這一次只在程式裡加了一項檢查（README 的「[2026-12-09：只接受 https](README.md#2026-12-09只接受-https)」）。資料表結構、金鑰、兩個 `wrangler.jsonc`、Cloudflare 後台的設定都不用動。
+這一次只在程式裡加了一項檢查（README 的「[2026-12-09：只接受 https](README.md#2026-12-09只接受-https)」）。資料表結構、金鑰、兩個 `wrangler.jsonc`、Cloudflare 後台的設定都不用動。下面是這一次從取進新的版本到驗收做完的完整順序，取代上面那一段通用的寫法。
 
-照上面的步驟停在新的 commit 之後，先確認要部署的程式和已經部署的那一版（`2e02a12`）差在哪裡：
+**在哪裡做**
+
+- 全部在原本用來部署的那個資料夾裡做（`~/ayaka-room-deploy`）。只有那裡同時有已經部署的那一版（`2e02a12`）與填好的 `database_id`；另外下載或另外複製的一份，不能拿來做第一段的核對。
+- 第一段（版本與差異）在 **repo 的根目錄**執行；第二段起（安裝、測試、`deploy`、驗收的指令）在 **`backend/`** 執行。每一段指令的第一行都會先切到該在的位置。
+- 第一段不能用別人做過的比較代替。到目前為止，Claude 是在自己的工作區拿先前交付的 bundle（`ayaka-2026-11-15-backend-4.bundle`）裡的 `2e02a12` 來比，Codex 複核時比的是 `main`。兩者都不是在部署用的資料夾裡做的，也都不能說明正式環境上跑的是哪一版。
+
+**一、部署之前：版本與差異（根目錄）**
+
+1. 確認這是原本的部署資料夾，而且還停在已經部署的那一版：
+
+   ```bash
+   cd ~/ayaka-room-deploy
+   pwd
+   git rev-parse HEAD
+   git status --short --branch
+   ```
+
+   - `pwd` 的結尾是 `ayaka-room-deploy`，不是 `backend`。
+   - `git rev-parse HEAD` 是 `2e02a129d6fe2857527c8112c16bebf79504fa62`。
+   - `git status --short --branch` 是下面三行，沒有別的：
+
+     ```text
+     ## HEAD (no branch)
+      M backend/admin/wrangler.jsonc
+      M backend/visitor/wrangler.jsonc
+     ```
+
+   - 🛑 任何一項不一樣：這不是原本的部署資料夾，或它被動過。先停下來。
+
+2. 記下 `database_id` 的指紋。這一行不會把 ID 印出來，只印結論與 8 個字的指紋：
+
+   ```bash
+   cd ~/ayaka-room-deploy
+   node -e 'const fs = require("fs"); const crypto = require("crypto"); const ids = ["visitor", "admin"].map((name) => (fs.readFileSync("backend/" + name + "/wrangler.jsonc", "utf8").match(/"database_id":\s*"([^"]*)"/) || [])[1] || ""); const ok = ids[0].length === 36 && ids[0] === ids[1] && ids[0].replace(/[0-]/g, "").length > 0; console.log(ok ? "database_id：兩份都填了，而且相同（指紋 " + crypto.createHash("sha256").update(ids[0]).digest("hex").slice(0, 8) + "）" : "database_id 有問題：先不要部署");'
+   ```
+
+   應該印出 `database_id：兩份都填了，而且相同（指紋 ………）`，記下那 8 個字。🛑 印出「有問題」就停下來。
+
+3. 取進新的 commit，停在它上面：
+
+   ```bash
+   cd ~/ayaka-room-deploy
+   git tag deployed-2e02a12 2e02a129d6fe2857527c8112c16bebf79504fa62
+   git fetch https://github.com/ikukou0822/ayaka-fansite.git fix-backend-https-only
+   git checkout --detach FETCH_HEAD
+   git rev-parse HEAD
+   git status --short --branch
+   ```
+
+   - 第二行替已經部署的那一版留一個標籤。它只在這個資料夾裡，不會推送到任何地方；切走之後還找得到那一版，第 5 步的比對與之後要退回時都用得到。重做這一段時它會說標籤已經存在，沒有關係。
+   - `git checkout` 會印出 `HEAD is now at …` 與兩行 `M`（那兩個 `wrangler.jsonc`，修改在切換時保留）。
+   - `git rev-parse HEAD` 要和交付說明寫的 commit 一模一樣。🛑 不一樣就停下來。
+   - `git status --short --branch` 和第 1 步一樣是那三行。
+   - 這個分支之後如果合併進 `main`，把 `fix-backend-https-only` 換成 `main`。用交付的 bundle 也可以：把 `git fetch` 那一行換成 `git fetch <bundle 的路徑> private-backend`。不管從哪裡取，`git rev-parse HEAD` 都要等於交付說明寫的 commit。
+
+4. 確認兩份 `wrangler.jsonc` 裡原本的 `database_id` 還在。第一行和第 2 步是同一行：**指紋要和剛才記下的一樣**。第二行列出這兩個檔案和 commit 的差別，各只有一行：
+
+   ```bash
+   cd ~/ayaka-room-deploy
+   node -e 'const fs = require("fs"); const crypto = require("crypto"); const ids = ["visitor", "admin"].map((name) => (fs.readFileSync("backend/" + name + "/wrangler.jsonc", "utf8").match(/"database_id":\s*"([^"]*)"/) || [])[1] || ""); const ok = ids[0].length === 36 && ids[0] === ids[1] && ids[0].replace(/[0-]/g, "").length > 0; console.log(ok ? "database_id：兩份都填了，而且相同（指紋 " + crypto.createHash("sha256").update(ids[0]).digest("hex").slice(0, 8) + "）" : "database_id 有問題：先不要部署");'
+   git --no-pager diff --stat
+   ```
+
+   ```text
+    backend/admin/wrangler.jsonc   | 2 +-
+    backend/visitor/wrangler.jsonc | 2 +-
+    2 files changed, 2 insertions(+), 2 deletions(-)
+   ```
+
+   🛑 指紋不一樣、印出「有問題」、或列出別的檔案：不要部署。
+
+5. 核對要部署的程式和已經部署的那一版差在哪裡：
+
+   ```bash
+   cd ~/ayaka-room-deploy
+   BASE=2e02a129d6fe2857527c8112c16bebf79504fa62
+   git --no-pager diff --stat "$BASE" HEAD -- backend/visitor backend/admin backend/shared backend/migrations backend/styles backend/package.json backend/package-lock.json
+   ```
+
+   **一定要列出下面這四個檔案**，最後一行是 `4 files changed, 45 insertions(+), 2 deletions(-)`：
+
+   ```text
+    backend/admin/src/index.js   |  6 +++++-
+    backend/package.json         |  1 +
+    backend/shared/util.js       | 34 ++++++++++++++++++++++++++++++++++
+    backend/visitor/src/index.js |  6 +++++-
+    4 files changed, 45 insertions(+), 2 deletions(-)
+   ```
+
+   - **什麼都沒印出來不算通過。** 那表示指令是在 `backend/` 裡執行的：路徑對不上的時候 git 不會報錯，只是什麼都不印。回到根目錄（上面那一行 `cd`）重做。
+   - 印出 `fatal:` 開頭的錯誤：這個資料夾裡沒有 `2e02a12`，不是原本的部署資料夾。🛑
+   - 列出的檔案比這四個多或少、或行數不一樣：🛑 先停下來確認。
+
+**二、安裝與單元測試（`backend/`）**
 
 ```bash
-BASE=2e02a129d6fe2857527c8112c16bebf79504fa62
-git --no-pager diff --stat "$BASE" HEAD -- backend/visitor backend/admin backend/shared backend/migrations backend/styles backend/package.json backend/package-lock.json
-```
-
-應該只列出四個檔案：`backend/admin/src/index.js` 與 `backend/visitor/src/index.js`（各多一個呼叫）、`backend/shared/util.js`（那項檢查）、`backend/package.json`（多一個測試指令）。列出其他檔案的話，🛑 先停下來確認。
-
-接著在 `backend/` 裡安裝並跑單元測試：
-
-```bash
+cd ~/ayaka-room-deploy/backend
 npm ci --ignore-scripts
 npm run test:unit
 ```
 
-全部通過之後，重新執行[階段 3](#階段-3部署兩個服務)的兩個 `deploy` 指令。部署完，照這個順序確認（三個變數的設定見[階段 8](#階段-8b-區驗收)）：
+最後幾行應該有 `# pass 54` 與 `# fail 0`。🛑 有失敗就不要部署。
 
-1. https 照常：階段 8 開頭那一行 `node -e …` 仍然印出 `HTTP 200`。
-2. http 被轉到 https。下面這一行應該印出 `HTTP 301`，後面接著 `https://` 開頭的同一個網址：
+**三、部署（`backend/`）**
+
+先確認位置與要部署的內容。`git status --short` 應該只列出 `admin/wrangler.jsonc` 與 `visitor/wrangler.jsonc`；`echo` 印出的是這個 commit 的短編號：
+
+```bash
+cd ~/ayaka-room-deploy/backend
+git status --short
+REV=$(git rev-parse --short HEAD)
+echo "$REV"
+```
+
+再部署，一次貼一行：
+
+```bash
+npx wrangler deploy -c visitor/wrangler.jsonc --tag "$REV" --message "private-backend $REV"
+```
+
+```bash
+npx wrangler deploy -c admin/wrangler.jsonc --tag "$REV" --message "private-backend $REV"
+```
+
+- 金鑰、資料庫、照片都不受影響；不用重新設定任何東西。
+- wrangler 如果停下來問問題（例如說後台的設定和設定檔不一樣），不要回答：按 Ctrl+C 中止，🛑 把它問的原文記下來再確認。只部署了訪客端、還沒部署管理端也沒有關係，兩邊各自獨立。
+
+**四、部署之後立刻確認（`backend/`，同一個終端機視窗）**
+
+照[階段 8](#階段-8b-區驗收)開頭的寫法設好 `VISITOR`、`ADMIN`、`TEAM` 三個變數，然後：
+
+1. https 照常。應該印出 `HTTP 200`：
+
+   ```bash
+   node -e 'fetch(process.argv[1], { redirect: "manual" }).then((r) => console.log("HTTP " + r.status))' "$VISITOR/"
+   ```
+
+2. http 被轉到 https。應該印出 `HTTP 301`，後面接著 `https://` 開頭的同一個網址：
 
    ```bash
    node -e 'fetch(process.argv[1].replace("https:", "http:") + "/", { redirect: "manual" }).then((r) => console.log("HTTP " + r.status + " " + (r.headers.get("location") || "")))' "$VISITOR"
    ```
 
-3. 用瀏覽器打開訪客端與管理端各一次：訪客端是登入頁，管理端照常要先通過 Access 與第二因子。
-4. 階段 8 的三個部分全部重做。
+3. 用瀏覽器打開訪客端與管理端各一次：訪客端是合言葉的登入頁，管理端照常要先通過 Access 與第二因子。
+4. 已知例外的現況，**只記錄，不算通過或沒通過**（README 的「[已知限制](README.md#已知限制)」：三個公開的靜態檔不經過 Worker）。把印出來的三行記下來；依本機的結果預期是三個 `HTTP 200`：
 
-- 第 1 步不是 `HTTP 200`、或第 3 步打不開：🛑 新的版本有問題，不要繼續驗收。可以退回上一個版本：`npx wrangler rollback -c visitor/wrangler.jsonc`（管理端是 `-c admin/wrangler.jsonc`）。這個指令還沒有在站主的帳號上用過；執行時先看它列出要退回的版本是不是原本那一版，再確認。
+   ```bash
+   node -e 'const base = process.argv[1].replace("https:", "http:"); Promise.all(["/room.css", "/room.js", "/favicon.svg"].map((p) => fetch(base + p, { redirect: "manual" }).then((r) => p + " → HTTP " + r.status))).then((lines) => console.log(lines.join("\n")))' "$VISITOR"
+   ```
+
+- 第 1 步不是 `HTTP 200`、或第 3 步打不開：🛑 新的版本有問題，不要繼續驗收。可以退回上一個版本：`npx wrangler rollback -c visitor/wrangler.jsonc`（管理端是 `-c admin/wrangler.jsonc`）。這個指令還沒有在站主的帳號上用過；執行時先看它列出要退回的版本是不是原本那一版，再確認。另一個辦法是把原本那一版再部署一次：在根目錄 `git checkout --detach deployed-2e02a12`，再到 `backend/` 重做第三段。
 - 第 2 步印出 `HTTP 200`：新的程式沒有生效，或正式環境的行為和本機的執行引擎不同（README 的「這些測試證明不了的」）。https 不受影響；🛑 先停下來，把輸出交給複核。
-- 官方文件沒有寫重新部署會不會保留掛在 Worker 上的 Access。階段 8 的第 1 部分會檢查「擋下請求的是 Cloudflare Access，而且是預期的團隊網域」；就算 Access 沒有保留下來，管理端的程式自己也會拒絕每一個請求（`403`），不會變成沒有保護。
+- 這幾行都沒有送出任何資料。**用 http 的檢查只用假資料**：不要自己用 http 送合言葉或任何真的內容來測試。
+
+**五、重新確認 Access 與第二因子（B-1）**
+
+官方文件沒有寫重新部署會不會保留掛在 Worker 上的 Access，所以部署之後重新確認一次。這一段全部是查看與登入，不改任何設定：
+
+1. 沒登入時的回應。應該是 302，`location` 的主機是自己的團隊網域，路徑以 `/cdn-cgi/access/login/` 開頭：
+
+   ```bash
+   curl -sS -D - "$ADMIN/" | grep -i -E '^(HTTP|location|Forbidden)' | sed -E 's/\?.*$//'
+   ```
+
+2. 後台 → Workers & Pages → `ayaka-room-admin` → **Access** 分頁：仍然是 All traffic，掛的是原本那一條政策。
+3. 第二因子的三層設定與 App Launcher 的政策，各重新打開讀一次（位置在[階段 5](#階段-5管理端的-access-與第二因子)的第 2、3 步），和 ACCEPTANCE.md B-1「第二因子的設定」記下來的一樣。
+4. 必要驗收：照 README「[必要驗收](README.md#必要驗收沒有完成第二因子進不了管理端)」從全新的無痕視窗重做兩輪，`wrangler tail` 的對照也要做。完成第二因子之後管理頁打得開、右上角是站主的信箱，表示 `POLICY_AUD` 與 `ADMIN_EMAILS` 仍然正確。
+
+🛑 沒登入的請求不再轉向 Access、第二因子沒有被要求、或後台的設定和原本記的不一樣：先停下來，不要自己按開關。就算 Access 沒有保留下來，管理端的程式自己也會拒絕每一個請求（`403`），不會變成沒有保護。
+
+**六、重新確認其他入口（B-2）**
+
+照[階段 6](#階段-6其他入口)再做一次，全部是查看：
+
+1. 儲存桶沒有對外。第一行應該顯示 `r2.dev` 的公開網址是 disabled，第二行應該沒有任何自訂網域：
+
+   ```bash
+   npx wrangler r2 bucket dev-url get ayaka-room-photos
+   ```
+
+   ```bash
+   npx wrangler r2 bucket domain list ayaka-room-photos
+   ```
+
+2. 兩個 Worker 的 Preview 網址是關的：後台 → Workers & Pages → 該 Worker → **Domains** 分頁 → Worker URL 的 **Preview** 那一列；Custom Domains and Routes 是 No custom domains。兩個 Worker 各看一次。
+3. 訪客入口：新的無痕視窗打開訪客端的網址，直接看到合言葉的登入頁，網址列仍是訪客端的網址，沒有先被帶到 Access。不用輸入任何東西。
+
+**七、階段 8 的三個部分（B-3、B-4）**
+
+照[階段 8](#階段-8b-區驗收)在新的版本上全部重做。和 2026-12-09 第一次執行不同的地方：
+
+- 第 1 部分不需要密碼的檢查現在是 39 項（原本 36 項），多的三項都是用 http 的檢查。它們送出的是固定的假字串，或什麼都不送。
+- 測試用的合言葉只在第 2 部分輸入，腳本只會用 https 送它（`--visitor` 不是 `https://` 開頭時腳本不會執行）。
+- 「管理端轉到預期的團隊網域」那一項：`TEAM` 的值如果是從轉址的網址抄來的，腳本的「通過」只表示兩邊寫的一樣。站主從 Cloudflare 後台獨立比對團隊網域之後，才把這一格的結果記進 ACCEPTANCE.md。
+
+**怎麼記（ACCEPTANCE.md 的 B 區）**
+
+- 2026-12-06 的 B-1、B-2 結果是 `2e02a12` 的紀錄，保留不改。這一次重新確認的結果另外記：日期、新的 commit、每一項的結果。
+- 站主做過的備援登入實測（第二因子的備用辦法）不在這一次重做的範圍。那一筆紀錄的日期是實測當天，不改成這一次的日期。ACCEPTANCE.md 的 B-1 那一格目前還寫著「未驗證」，是因為那一批文件還沒有整理進來，不是因為沒有做過。
+- 原本是「未驗證」的項目維持未驗證。重新部署、或這一次登入得進去，都不會讓它們變成通過。
+- 這一次沒有做到的項目寫「未驗證」，不用別的結果代替。
