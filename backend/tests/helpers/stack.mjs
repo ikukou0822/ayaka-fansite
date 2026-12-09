@@ -6,6 +6,7 @@ import { spawn, execFile } from 'node:child_process';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,10 @@ export const WRANGLER_ENV = {
   X_LOCAL_EXPLORER: 'false', X_LOCAL_OBSERVABILITY: 'false',
 };
 const ENV = WRANGLER_ENV;
+
+// 只有本機預覽與測試才有的設定。有它，兩個 Worker 才接受「這台電腦上的 http」（shared/util.js 的 requireHttps），
+// 管理端也才接受這台電腦上的模擬 Access。正式環境沒有這個變數；測試裡拿掉它，就是「正式環境的設定」
+export const LOCAL_ENV = { ENVIRONMENT: 'local' };
 
 export const ADMIN_EMAIL = 'owner@example.test';
 export const ACCESS_AUD = 'test-audience-0123456789abcdef0123456789abcdef';
@@ -69,6 +74,22 @@ async function startMockAccess() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** 對本機的 Worker 送一個 GET，回傳狀態碼（不跟隨轉址）。https 時不驗證憑證：那是 wrangler 在這台電腦上自己簽的 */
+function probe(url) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const lib = target.protocol === 'https:' ? https : http;
+    const req = lib.request({ host: target.hostname, port: target.port, path: target.pathname + target.search, method: 'GET', headers: { Host: target.host }, rejectUnauthorized: false }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.setTimeout(5000, () => req.destroy(new Error('timeout')));
+    req.end();
+  });
+}
+
 function spawnWorker(name, args, logs) {
   const child = spawn(WRANGLER, ['dev', ...args, '--ip', '127.0.0.1', '--log-level', 'log', '--show-interactive-dev-session=false'],
     { cwd: ROOT, env: ENV, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -96,14 +117,17 @@ function stopWorker(child) {
  * - 每一次嘗試都換一組新的連接埠，而且要等到 wrangler 自己印出「Ready on …:<這個連接埠>」才算啟動：
  *   「先找一個空的連接埠、再交給 wrangler」之間有空檔，連接埠可能被別的程序（例如另一個 wrangler 的內部服務）搶先用掉；
  *   那時候對這個連接埠送請求，回應的會是別的服務。只看「有沒有回應」會把它誤認成已經啟動。
+ * - protocol 是 'https' 時，wrangler 用自己簽的憑證在這台電腦上提供 https（--local-protocol https）。
+ *   用來測「和正式環境一樣的設定」：那種設定不接受 http，只能用 https 連。
  */
-export async function launchWorker(name, args, probePath, logs, pickPort = freePort) {
+export async function launchWorker(name, args, probePath, logs, pickPort = freePort, protocol = 'http') {
   const broken = /failed to start|SQLITE_BUSY|EADDRINUSE|Address already in use/i;
+  const secure = protocol === 'https';
   for (let attempt = 1; attempt <= 6; attempt++) {
     const port = await pickPort(), inspector = await freePort();
-    const url = `http://localhost:${port}`;
-    const child = spawnWorker(name, [...args, '--port', String(port), '--inspector-port', String(inspector)], logs);
-    const announced = () => (/Ready on http:\/\/[^\s:]+:(\d+)/.exec(child.output) || [])[1];
+    const url = secure ? `https://127.0.0.1:${port}` : `http://localhost:${port}`;
+    const child = spawnWorker(name, [...args, '--port', String(port), '--inspector-port', String(inspector), ...(secure ? ['--local-protocol', 'https'] : [])], logs);
+    const announced = () => (/Ready on https?:\/\/[^\s:]+:(\d+)/.exec(child.output) || [])[1];
     const deadline = Date.now() + 45000;
     let up = false;
     while (Date.now() < deadline && child.exitCode === null && !broken.test(child.output)) {
@@ -111,9 +135,7 @@ export async function launchWorker(name, args, probePath, logs, pickPort = freeP
       if (listening && listening !== String(port)) { break; }          // wrangler 改用了別的連接埠：這一次不算，重來
       if (listening) {
         try {
-          const res = await fetch(url + probePath, { redirect: 'manual' });
-          await res.arrayBuffer();
-          if (res.status < 500) { up = true; break; }
+          if ((await probe(url + probePath)) < 500) { up = true; break; }
         } catch (err) { /* 還沒起來 */ }
       }
       await sleep(200);
@@ -153,18 +175,19 @@ export async function startStack(options = {}) {
     if (remove) { await rm(dir, { recursive: true, force: true }); }
   };
   /** 啟動一個 Worker，回傳它的網址（連接埠在啟動時才決定） */
-  const start = async (name, config, vars, stateDir, probePath) => {
-    const { child, url } = await launchWorker(name, ['-c', config, '--persist-to', stateDir, '--env-file', await envFile(`${name}.env`, vars)], probePath, logs);
+  const start = async (name, config, vars, stateDir, probePath, protocol = 'http') => {
+    const { child, url } = await launchWorker(name, ['-c', config, '--persist-to', stateDir, '--env-file', await envFile(`${name}.env`, vars)], probePath, logs, freePort, protocol);
     children.push(child);
     return url;
   };
-  let visitorUrl, adminUrl, shortUrl = null, adminVars;
+  let visitorUrl, adminUrl, shortUrl = null, adminVars, visitorVars;
   try {
-    visitorUrl = await start('visitor', 'visitor/wrangler.jsonc', { ...secrets, PUBLIC_SITE_URL: options.publicSiteUrl || 'http://127.0.0.1:9/' }, state, '/robots.txt');
-    adminVars = { ...secrets, ENVIRONMENT: 'local', TEAM_DOMAIN: access.issuer, POLICY_AUD: ACCESS_AUD, ADMIN_EMAILS: ADMIN_EMAIL, VISITOR_URL: visitorUrl };
+    visitorVars = { ...secrets, ...LOCAL_ENV, PUBLIC_SITE_URL: options.publicSiteUrl || 'http://127.0.0.1:9/' };
+    visitorUrl = await start('visitor', 'visitor/wrangler.jsonc', visitorVars, state, '/robots.txt');
+    adminVars = { ...secrets, ...LOCAL_ENV, TEAM_DOMAIN: access.issuer, POLICY_AUD: ACCESS_AUD, ADMIN_EMAILS: ADMIN_EMAIL, VISITOR_URL: visitorUrl };
     adminUrl = await start('admin', 'admin/wrangler.jsonc', adminVars, state, '/');
     if (options.shortTtlSeconds) {
-      shortUrl = await start('short', 'visitor/wrangler.jsonc', { ...secrets, SESSION_TTL_SECONDS: String(options.shortTtlSeconds || 2) }, state, '/robots.txt');
+      shortUrl = await start('short', 'visitor/wrangler.jsonc', { ...secrets, ...LOCAL_ENV, SESSION_TTL_SECONDS: String(options.shortTtlSeconds || 2) }, state, '/robots.txt');
     }
   } catch (err) {
     await stop({ remove: !options.dir });
@@ -174,18 +197,20 @@ export async function startStack(options = {}) {
    * 再起一個 Worker（訪客端或管理端），用自己的一組變數；預設共用同一份資料庫與儲存桶。
    * 用來測「設定不完整或服務出錯時，一律拒絕」：例如沒有金鑰的訪客端、Access 沒設定好的管理端。
    * options.vars 會完全取代預設的變數；options.state 可以指向另一個（例如空的）狀態目錄；options.config 可以換成另一份設定檔
+   * 變數裡沒有 LOCAL_ENV 的話，這個 Worker 就和正式環境一樣不接受 http：這台電腦上對它送的每一個請求都會被轉址或拒絕；
+   * 要用它原本的功能，就加上 options.protocol: 'https'（回傳的網址會是 https://127.0.0.1:…，憑證是 wrangler 自己簽的）
    */
   let extraCount = 0;
   const launch = async (kind, options = {}) => {
     extraCount += 1;
-    return start(`${kind}-extra-${extraCount}`, options.config || `${kind}/wrangler.jsonc`, options.vars || {}, options.state || state, kind === 'visitor' ? '/robots.txt' : '/');
+    return start(`${kind}-extra-${extraCount}`, options.config || `${kind}/wrangler.jsonc`, options.vars || {}, options.state || state, kind === 'visitor' ? '/robots.txt' : '/', options.protocol || 'http');
   };
   /** 直接對本機的資料庫下一句 SQL（只給測試用：安排「資料庫裡被放進不該有的東西」這類情況）。回傳查到的列 */
   const sql = async (command) => {
     const { stdout } = await run(WRANGLER, ['d1', 'execute', 'DB', '--local', '--persist-to', state, '-c', 'visitor/wrangler.jsonc', '--json', '--command', command], { cwd: ROOT, env: ENV });
     return JSON.parse(stdout)[0].results;
   };
-  return { dir, state, secrets, access, visitorUrl, adminUrl, shortUrl, logs, stop, launch, adminVars, sql };
+  return { dir, state, secrets, access, visitorUrl, adminUrl, shortUrl, logs, stop, launch, adminVars, visitorVars, sql };
 }
 
 /**

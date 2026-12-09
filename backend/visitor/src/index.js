@@ -4,6 +4,7 @@
 // - 密碼只在這裡（伺服器）驗證。瀏覽器裡沒有任何「已登入」的旗標可以改；有沒有權限只看資料庫裡的登入狀態。
 // - 每一次回應私人內容（頁面、縮圖、原圖、送出回覆）都重新檢查登入狀態。檢查不過、或檢查的過程出錯，一律不給。
 // - 所有回應都是 private, no-store，不進任何共享快取。
+// - 只接受 https：用 http:// 來的請求，在做任何事之前就轉到 https（GET／HEAD）或直接拒絕（其他方法）。
 // - 訪客只能看專區、送出回覆、登出。這個 Worker 裡沒有任何讀取回覆或管理用的路由（那些在另一個 Worker）。
 //
 // 回覆表單裡有兩個各自獨立的編號，用途不同、什麼時候換新也不同：
@@ -15,7 +16,7 @@
 
 import {
   now, escapeHtml, randomToken, randomHex, sha256Hex, hmacHex, safeEqual, secretOk, parseCookies, cookie,
-  html, json, text, redirect, sameOrigin, readForm, clientIp, logEvent, formatDate, HttpError, baseHeaders,
+  html, json, text, redirect, sameOrigin, readForm, clientIp, logEvent, formatDate, HttpError, baseHeaders, requireHttps,
 } from '../../shared/util.js';
 import { normalizePassword, isInvitationPassword, hashPassword, pepperCheck } from '../../shared/password.js';
 import {
@@ -461,6 +462,9 @@ async function route(request, env, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
+    // 第一件事：只接受 https（見 shared/util.js 的 requireHttps）。這一行之前不讀 cookie、不讀請求內容、不碰資料庫
+    const insecure = requireHttps(request, env);
+    if (insecure) { return insecure; }
     try {
       return await route(request, env, ctx);
     } catch (err) {

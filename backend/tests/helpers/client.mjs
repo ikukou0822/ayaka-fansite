@@ -1,12 +1,15 @@
 // 測試用的小型 HTTP 用戶端：自己記 cookie（像瀏覽器一樣），不自動跟隨轉址，方便檢查每一步的回應。
 
 import http from 'node:http';
+import https from 'node:https';
 
 export class Client {
-  constructor(base, { headers = {} } = {}) {
+  /** selfSigned：base 是本機的 https（wrangler 自己簽的憑證）時設成 true，連線時不驗證憑證。只用在這台電腦上的測試 */
+  constructor(base, { headers = {}, selfSigned = false } = {}) {
     this.base = base;
     this.origin = new URL(base).origin;
     this.headers = headers;
+    this.selfSigned = selfSigned;
     this.jar = new Map();
   }
 
@@ -33,7 +36,7 @@ export class Client {
       headers['Content-Type'] = 'application/x-www-form-urlencoded';
     }
     if (method !== 'GET' && method !== 'HEAD' && options.origin !== null) { headers.Origin = options.origin || this.origin; }
-    const res = await fetch(this.base + path, { method, headers, body, redirect: 'manual' });
+    const res = await this.send(this.base + path, { method, headers, body });
     if (options.cookies !== false) { this.remember(res); }
     const buffer = Buffer.from(await res.arrayBuffer());
     return { status: res.status, headers: res.headers, setCookie: res.headers.getSetCookie(), buffer, text: buffer.toString('utf8'), location: res.headers.get('location') };
@@ -41,6 +44,36 @@ export class Client {
 
   get(path, options) { return this.request(path, options); }
   post(path, form, options = {}) { return this.request(path, { ...options, form }); }
+
+  /** 實際送出請求，不跟隨轉址。一般用 fetch；selfSigned 的 https 改用不驗證憑證的連線，回傳的東西和 fetch 的回應用法相同（status、headers、arrayBuffer） */
+  async send(url, { method, headers, body }) {
+    if (!(this.selfSigned && url.startsWith('https://'))) { return fetch(url, { method, headers, body, redirect: 'manual' }); }
+    const target = new URL(url);
+    const out = { ...headers };
+    let payload = null;
+    if (body != null) {
+      const encoded = new Response(body);                     // 字串、表單（FormData）都交給它轉成位元組，並算出 Content-Type
+      const type = encoded.headers.get('content-type');
+      if (type && !Object.keys(out).some((name) => name.toLowerCase() === 'content-type')) { out['Content-Type'] = type; }
+      payload = Buffer.from(await encoded.arrayBuffer());
+      out['Content-Length'] = String(payload.length);
+    }
+    return new Promise((resolve, reject) => {
+      const req = https.request({ host: target.hostname, port: target.port, path: target.pathname + target.search, method, headers: { Host: target.host, ...out }, rejectUnauthorized: false }, (res) => {
+        const parts = [];
+        res.on('data', (chunk) => parts.push(chunk));
+        res.on('error', reject);
+        res.on('end', () => {
+          const received = new Headers();
+          for (let i = 0; i < res.rawHeaders.length; i += 2) { received.append(res.rawHeaders[i], res.rawHeaders[i + 1]); }
+          resolve({ status: res.statusCode, headers: received, arrayBuffer: async () => Buffer.concat(parts) });
+        });
+      });
+      req.on('error', reject);
+      if (payload) { req.write(payload); }
+      req.end();
+    });
+  }
 }
 
 export function field(html, name) {

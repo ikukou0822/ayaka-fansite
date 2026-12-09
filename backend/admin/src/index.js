@@ -6,10 +6,11 @@
 // - 訪客密碼在這裡完全沒有用：拿訪客的登入 cookie 來這裡，什麼都拿不到。
 // - 訪客寫的回覆一律經過 escapeHtml 才放進頁面，只會被當成文字。
 // - 會改資料的動作都是 POST，並檢查 Origin 與防偽造編號。
+// - 只接受 https：用 http:// 來的請求，在確認管理者身分之前就轉到 https（GET／HEAD）或直接拒絕（其他方法）。
 
 import {
   now, escapeHtml, randomHex, hmacHex, safeEqual, secretOk, html, json, text, redirect, sameOrigin,
-  readForm, readBody, HttpError, baseHeaders, formatTime, logEvent,
+  readForm, readBody, HttpError, baseHeaders, formatTime, logEvent, requireHttps,
 } from '../../shared/util.js';
 import { hashPassword, pepperCheck, generatePassword } from '../../shared/password.js';
 import {
@@ -374,6 +375,9 @@ async function route(request, env, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
+    // 第一件事：只接受 https（見 shared/util.js 的 requireHttps）。這一行之前不驗證身分、不讀請求內容、不碰資料庫與儲存桶
+    const insecure = requireHttps(request, env);
+    if (insecure) { return insecure; }
     try {
       return await route(request, env, ctx);
     } catch (err) {

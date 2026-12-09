@@ -16,8 +16,8 @@ import path from 'node:path';
 import { seededStack, fixturePath } from './helpers/seed.mjs';
 import { adminCsrf, generateVisitorPassword } from './helpers/client.mjs';
 import { ROOT, freePort } from './helpers/stack.mjs';
-import { runChecks, judgePlainHttp, judgeAccessRedirect, judgePreviewUrl, judgeBucketUrl, judgeNoExplorer, judgeOldPassword, judgeLoginRate, hasProjectHeaders, normalizeTeamDomain, MANUAL_ITEMS } from '../scripts/check_deployed.mjs';
-import { baseHeaders } from '../shared/util.js';
+import { runChecks, judgePlainHttp, judgePlainHttpPost, judgeAdminPlainHttp, judgeAccessRedirect, judgePreviewUrl, judgeBucketUrl, judgeNoExplorer, judgeOldPassword, judgeLoginRate, hasProjectHeaders, normalizeTeamDomain, MANUAL_ITEMS } from '../scripts/check_deployed.mjs';
+import { baseHeaders, HTTPS_REQUIRED } from '../shared/util.js';
 
 let env;
 before(async () => { env = await seededStack(); });
@@ -49,6 +49,102 @@ test('http:// 的判定：轉到 https 才算通過；連不上是「無法判�
   assert.equal(judgePlainHttp({ status: 302, location: 'https://somewhere-else.example/' }, site).status, 'fail', '轉到別的主機');
   assert.equal(judgePlainHttp({ status: 301, location: '' }, site).status, 'fail');
   assert.equal(judgePlainHttp({ status: 403, location: '' }, site).status, 'unknown');
+});
+
+test('http:// 的判定（帶著路徑與參數的網址）：要轉到同一個路徑、同樣參數的 https；轉回首頁、掉了參數、照常處理都是沒通過', () => {
+  const site = 'https://ayaka-room.example.workers.dev';
+  const target = '/photo/0123456789abcdef0123456789abcdef/thumb?check=plain-http&n=1';
+  const verdict = judgePlainHttp({ status: 301, location: site + target }, site, target);
+  assert.equal(verdict.status, 'pass');
+  assert.ok(verdict.detail.includes('路徑與參數不變'));
+  assert.equal(judgePlainHttp({ status: 308, location: site + target }, site, target).status, 'pass');
+  for (const [location, why] of [
+    [site + '/', '轉回首頁'],
+    [site + '/photo/0123456789abcdef0123456789abcdef/thumb', '掉了參數'],
+    [site + '/photo/0123456789abcdef0123456789abcdef/thumb?check=plain-http', '少了一個參數'],
+    [site + '/photo/0123456789abcdef0123456789abcdef/thumb?n=1&check=plain-http', '參數的順序變了'],
+    [site + '/photo/0123456789abcdef0123456789abcdef/full?check=plain-http&n=1', '路徑變了'],
+    [site + '/login?next=' + encodeURIComponent(target), '轉到別的頁面'],
+    ['http://ayaka-room.example.workers.dev' + target, '還是 http'],
+    ['https://ayaka-room.example.workers.dev:8443' + target, '別的連接埠'],
+    ['https://somewhere-else.example' + target, '別的主機'],
+    [target, '不是完整的網址'],
+  ]) {
+    assert.equal(judgePlainHttp({ status: 301, location }, site, target).status, 'fail', why);
+  }
+  // 沒有先轉到 https、照常處理了這個請求：沒登入時這個網址的回應是 401（沒有這張圖時是 404）
+  for (const status of [200, 401, 404]) {
+    const processed = judgePlainHttp({ status, location: '' }, site, target);
+    assert.equal(processed.status, 'fail', `HTTP ${status}`);
+    assert.ok(processed.detail.includes('沒有') && processed.detail.includes('https'));
+  }
+  // 看不出是誰回的：無法判定，不是通過
+  for (const status of [403, 429, 500, 503]) { assert.equal(judgePlainHttp({ status, location: '' }, site, target).status, 'unknown', `HTTP ${status}`); }
+  assert.equal(judgePlainHttp({ error: 'ECONNREFUSED' }, site, target).status, 'unknown');
+  // 沒有給路徑時（首頁的檢查）維持原本的判定：401／404 是無法判定
+  assert.equal(judgePlainHttp({ status: 401, location: '' }, site).status, 'unknown');
+  assert.equal(judgePlainHttp({ status: 404, location: '' }, site).status, 'unknown');
+});
+
+test('http:// 的判定（送出登入表單）：只有「在處理之前就拒絕」的那個回應算通過', () => {
+  assert.equal(HTTPS_REQUIRED, 'HTTPS required', '檢查腳本和 Worker 用的是同一句');
+  const ok = judgePlainHttpPost({ status: 403, location: '', text: HTTPS_REQUIRED, cookies: 0 });
+  assert.equal(ok.status, 'pass');
+  assert.equal(judgePlainHttpPost({ status: 403, location: '', text: `${HTTPS_REQUIRED}\n`, cookies: 0 }).status, 'pass');
+  // 伺服器照常處理了：走到後面的檢查才被拒絕、回登入頁、登入成功、發了 cookie
+  for (const [outcome, why] of [
+    [{ status: 403, text: 'Forbidden', cookies: 0 }, '走到防偽造檢查才被拒絕'],
+    [{ status: 403, text: '<form action="/login">', cookies: 0 }, '回的是登入頁'],
+    [{ status: 403, text: '', cookies: 0 }, '沒有說明是誰拒絕的'],
+    [{ status: 403, text: `${HTTPS_REQUIRED} (but processed)`, cookies: 0 }, '不是那一句'],
+    [{ status: 401, text: '<form action="/login">', cookies: 0 }, '驗證了密碼（密碼不對）'],
+    [{ status: 303, location: '/', text: '', cookies: 1 }, '登入成功'],
+    [{ status: 303, location: '/', text: '', cookies: 0 }, '照常處理後轉回首頁'],
+    [{ status: 200, text: 'ok', cookies: 0 }, '照常回應'],
+    [{ status: 403, text: HTTPS_REQUIRED, cookies: 1 }, '拒絕了，卻發了 cookie'],
+    [{ status: 301, location: 'https://ayaka-room.example.workers.dev/login', text: '', cookies: 2 }, '轉址，卻發了 cookie'],
+    [{ status: 405, text: 'Method not allowed', cookies: 0 }, '別的拒絕'],
+    [{ status: 404, text: 'Not found', cookies: 0 }, '別的拒絕'],
+  ]) {
+    const verdict = judgePlainHttpPost(outcome);
+    assert.equal(verdict.status, 'fail', why);
+    assert.ok(verdict.detail.includes(`HTTP ${outcome.status}`));
+  }
+  // 沒有得到可以判斷的回應：無法判定，不是通過
+  for (const outcome of [{ status: 429, text: '', cookies: 0 }, { status: 500, text: '', cookies: 0 }, { status: 503, text: HTTPS_REQUIRED, cookies: 0 },
+    { status: 301, location: 'https://ayaka-room.example.workers.dev/login', text: '', cookies: 0 }, { status: 308, location: 'https://elsewhere.example/', text: '', cookies: 0 },
+    { error: 'ECONNREFUSED' }, { error: 'TimeoutError' }]) {
+    assert.equal(judgePlainHttpPost(outcome).status, 'unknown', JSON.stringify(outcome));
+  }
+});
+
+test('http:// 的判定（管理端）：拿不到內容才算通過；轉到別處、直接回應、回應裡有管理頁的內容都是沒通過', () => {
+  const site = 'https://ayaka-room-admin.example.workers.dev';
+  const login = 'https://myteam.cloudflareaccess.com/cdn-cgi/access/login/ayaka-room-admin.example.workers.dev?kid=abc';
+  assert.equal(judgeAdminPlainHttp({ status: 301, location: site + '/', text: '' }, site, 'myteam.cloudflareaccess.com').status, 'pass', '轉到同一個主機的 https');
+  assert.equal(judgeAdminPlainHttp({ status: 302, location: login, text: '' }, site, 'myteam.cloudflareaccess.com').status, 'pass', '被 Access 轉到登入頁');
+  assert.equal(judgeAdminPlainHttp({ status: 302, location: login, text: '' }, site, null).status, 'pass', '沒有給團隊網域：是 Access 的網域就算拿不到內容（是不是你的團隊，由另一項核對）');
+  assert.equal(judgeAdminPlainHttp({ status: 403, location: '', text: 'Forbidden (no-token)\n' }, site, null).status, 'pass');
+  assert.equal(judgeAdminPlainHttp({ status: 401, location: '', text: '' }, site, null).status, 'pass');
+  for (const [outcome, why] of [
+    [{ status: 200, location: '', text: '<h1>收件匣</h1>' }, '用 http 就看得到管理頁'],
+    [{ status: 200, location: '', text: 'hello' }, '用 http 直接回應'],
+    [{ status: 403, location: '', text: '<main class="admin__main">' }, '拒絕了，回應裡卻有管理頁的內容'],
+    [{ status: 302, location: login, text: '<h1>收件匣</h1>' }, '轉址的回應裡有管理頁的內容'],
+    [{ status: 302, location: 'https://otherteam.cloudflareaccess.com/cdn-cgi/access/login/x', text: '' }, '別人的團隊網域'],
+    [{ status: 302, location: 'http://myteam.cloudflareaccess.com/cdn-cgi/access/login/x', text: '' }, '登入頁不是 https'],
+    [{ status: 302, location: 'https://evil.example/login?team=myteam.cloudflareaccess.com', text: '' }, '網址裡別的地方出現 Access 的網域不算'],
+    [{ status: 302, location: 'https://myteam.cloudflareaccess.com.evil.example/', text: '' }, '長得像的主機'],
+    [{ status: 301, location: 'http://ayaka-room-admin.example.workers.dev/', text: '' }, '轉到的還是 http'],
+    [{ status: 301, location: 'https://ayaka-room.example.workers.dev/', text: '' }, '轉到別的主機'],
+    [{ status: 302, location: '', text: '' }, '沒有 Location'],
+    [{ status: 302, location: '/login', text: '' }, '不是完整的網址'],
+  ]) {
+    assert.equal(judgeAdminPlainHttp(outcome, site, 'myteam.cloudflareaccess.com').status, 'fail', why);
+  }
+  for (const outcome of [{ status: 429, location: '', text: '' }, { status: 500, location: '', text: '' }, { status: 503, location: '', text: '' }, { status: 404, location: '', text: '' }, { error: 'ECONNREFUSED' }]) {
+    assert.equal(judgeAdminPlainHttp(outcome, site, 'myteam.cloudflareaccess.com').status, 'unknown', JSON.stringify(outcome));
+  }
 });
 
 test('Access 轉址的判定：解析主機名稱，核對是不是預期的團隊網域', () => {
@@ -313,8 +409,8 @@ test('整個服務對任何請求都回同一種回應（伺服器錯誤、被�
   // 整個服務都回「拒絕」或「找不到」時，只有「確認某個東西不存在／不受理」的項目會通過；首頁、登入後才拿得到的東西都不會
   const allowed = {
     404: /^visitor\.no-route\/|^visitor\.no-explorer$/,
-    403: /^visitor\.login-(no-origin|cross|no-csrf)$|^visitor\.no-explorer$|^admin\.(blocked\/|fake-token$|post-anon$|visitor-cookie$)/,
-    401: /^visitor\.fake-photo\.|^visitor\.no-explorer$|^photo\.(anon|forged)$|^admin\.(blocked\/|fake-token$|post-anon$|visitor-cookie$)/,
+    403: /^visitor\.login-(no-origin|cross|no-csrf)$|^visitor\.no-explorer$|^admin\.(blocked\/|fake-token$|post-anon$|visitor-cookie$|plain-http$)/,
+    401: /^visitor\.fake-photo\.|^visitor\.no-explorer$|^photo\.(anon|forged)$|^admin\.(blocked\/|fake-token$|post-anon$|visitor-cookie$|plain-http$)/,
   };
   for (const [status, pattern] of Object.entries(allowed)) {
     const service = await startUniform(Number(status));
@@ -322,7 +418,7 @@ test('整個服務對任何請求都回同一種回應（伺服器錯誤、被�
       const run = await runChecks(everything(service.url, false), io);
       const passed = run.results.filter((r) => r.status === 'pass').map((r) => r.id);
       assert.deepEqual(passed.filter((id) => !pattern.test(id)), [], `HTTP ${status}：不該通過的項目`);
-      for (const id of ['visitor.home', 'photo.signed-in', 'rate.login', 'admin.access-host', 'preview.1', 'bucket.public']) { assert.notEqual(statusOf(run, id), 'pass', `HTTP ${status}：${id}`); }
+      for (const id of ['visitor.home', 'visitor.plain-http', 'visitor.plain-http-path', 'visitor.plain-http-post', 'photo.signed-in', 'rate.login', 'admin.access-host', 'preview.1', 'bucket.public']) { assert.notEqual(statusOf(run, id), 'pass', `HTTP ${status}：${id}`); }
       assert.ok(run.counts.fail >= 10, `HTTP ${status}`);
     } finally { await service.close(); }
   }
@@ -566,17 +662,27 @@ test('不是本機模式時：用 http 就拿得到頁面、管理端轉到別�
     const admin = `http://localhost:${port}`;
     const wrongTeam = await runChecks({ visitor: service.url, admin, teamDomain: 'myteam.cloudflareaccess.com' });
     assert.equal(statusOf(wrongTeam, 'visitor.plain-http'), 'fail', '用 http 連線直接拿到登入頁');
+    assert.equal(statusOf(wrongTeam, 'visitor.plain-http-path'), 'fail', '用 http 連其他網址：照常處理（401），沒有轉到 https');
+    assert.equal(statusOf(wrongTeam, 'visitor.plain-http-post'), 'fail', '用 http 送出登入：走到防偽造檢查才被拒絕，不是一開始就拒絕');
     assert.equal(statusOf(wrongTeam, 'admin.access-host'), 'fail', '轉到的不是預期的團隊網域');
     assert.equal(statusOf(wrongTeam, 'admin.blocked/'), 'fail');
-    assert.equal(statusOf(await runChecks({ visitor: service.url, admin }), 'admin.access-host'), 'unknown', '沒有提供團隊網域：無法判定');
+    assert.equal(statusOf(wrongTeam, 'admin.plain-http'), 'fail', '用 http 連管理端：轉到的不是預期的團隊網域');
+    const noTeam = await runChecks({ visitor: service.url, admin });
+    assert.equal(statusOf(noTeam, 'admin.access-host'), 'unknown', '沒有提供團隊網域：無法判定');
+    assert.equal(statusOf(noTeam, 'admin.plain-http'), 'pass', '沒有提供團隊網域：被 Access 的網域擋下、拿不到內容');
     location = 'https://evil.example/login?team=myteam.cloudflareaccess.com';
     const evil = await runChecks({ visitor: service.url, admin, teamDomain: 'myteam' });
     assert.equal(statusOf(evil, 'admin.access-host'), 'fail');
     assert.equal(statusOf(evil, 'admin.blocked/'), 'fail', '轉到別的網站不算「被 Access 擋下」');
+    assert.equal(statusOf(evil, 'admin.plain-http'), 'fail');
     location = 'https://myteam.cloudflareaccess.com/cdn-cgi/access/login/x?kid=abc';
     const right = await runChecks({ visitor: service.url, admin, teamDomain: 'myteam', aud: 'abc' });
     assert.equal(statusOf(right, 'admin.access-host'), 'pass');
     assert.equal(statusOf(right, 'admin.blocked/'), 'pass');
+    assert.equal(statusOf(right, 'admin.plain-http'), 'pass');
+    // 本機模式不做這幾項（本機預覽本來就是 http）
+    const local = await runChecks({ visitor: service.url, admin, local: true });
+    for (const id of ['visitor.plain-http', 'visitor.plain-http-path', 'visitor.plain-http-post', 'admin.plain-http', 'admin.access-host']) { assert.equal(statusOf(local, id), 'missing', id); }
     assert.equal(statusOf(await runChecks({ visitor: service.url, admin, teamDomain: 'myteam', aud: 'not-this-app' }), 'admin.access-host'), 'fail');
     // 其他入口：有人把「預覽網址」開著（打開就是訪客端）、儲存桶的公開網址拿得到檔案
     const open = await startFlawed(['open']);
@@ -591,6 +697,56 @@ test('不是本機模式時：用 http 就拿得到頁面、管理端轉到別�
   } finally {
     await service.close();
     await new Promise((resolve) => { adminLike.closeAllConnections(); adminLike.close(resolve); });
+  }
+});
+
+/** 「只接受 https」的假服務：GET／HEAD 轉到 https、其他方法直接拒絕（和修正後的 Worker 一樣）；mode 是故意少做的那一樣 */
+async function startHttpsOnly(mode = 'ok') {
+  const port = await freePort();
+  const self = `https://localhost:${port}`;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        const target = { 'drops-path': '/', 'drops-query': req.url.split('?')[0] }[mode] || req.url;
+        res.writeHead(301, { Location: (mode === 'stays-http' ? `http://localhost:${port}` : self) + target });
+        return res.end();
+      }
+      if (mode === 'redirects-post') { res.writeHead(307, { Location: self + req.url }); return res.end(); }
+      if (mode === 'post-processed') { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Forbidden'); }
+      if (mode === 'post-cookie') { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Set-Cookie': '__Host-room-csrf=x; Path=/; Secure' }); return res.end(HTTPS_REQUIRED); }
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(HTTPS_REQUIRED);
+    });
+  });
+  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  return { url: `http://localhost:${port}`, close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }) };
+}
+
+test('不是本機模式時：「只接受 https」的服務——http 的 GET 轉到同一個網址的 https、POST 直接被拒絕——這幾項才通過；少做一樣就抓得到', async () => {
+  const ids = ['visitor.plain-http', 'visitor.plain-http-path', 'visitor.plain-http-post', 'admin.plain-http'];
+  const expected = {
+    ok: ['pass', 'pass', 'pass', 'pass'],
+    'drops-path': ['pass', 'fail', 'pass', 'pass'],            // 一律轉回首頁
+    'drops-query': ['pass', 'fail', 'pass', 'pass'],           // 轉址時掉了查詢參數
+    'stays-http': ['fail', 'fail', 'pass', 'fail'],            // 轉到的還是 http
+    'redirects-post': ['pass', 'pass', 'unknown', 'pass'],     // POST 也被轉址：不是預期的「直接拒絕」
+    'post-processed': ['pass', 'pass', 'fail', 'pass'],        // POST 走到後面才被拒絕
+    'post-cookie': ['pass', 'pass', 'fail', 'pass'],           // 拒絕了，卻發了 cookie
+  };
+  for (const [mode, statuses] of Object.entries(expected)) {
+    const service = await startHttpsOnly(mode);
+    try {
+      const run = await runChecks({ visitor: service.url, admin: service.url, teamDomain: 'myteam' });
+      assert.deepEqual(ids.map((id) => statusOf(run, id)), statuses, mode);
+      if (mode === 'ok') {
+        const labels = Object.fromEntries(run.results.map((r) => [r.id, r]));
+        assert.ok(labels['visitor.plain-http-path'].detail.includes('路徑與參數不變'));
+        assert.ok(labels['visitor.plain-http-post'].detail.includes(HTTPS_REQUIRED));
+        // 這個假服務對 https 的請求沒有任何功能：其他檢查不會因為「都被轉址」就被算成通過
+        for (const id of ['visitor.home', 'visitor.csp', 'visitor.cookie', 'visitor.fake-photo.thumb', 'admin.blocked/', 'admin.access-host']) { assert.equal(statusOf(run, id), 'fail', id); }
+      }
+    } finally { await service.close(); }
   }
 });
 

@@ -119,6 +119,40 @@ export function redirect(location, extra = []) {
   return new Response(null, { status: 303, headers: withHeaders({ ...baseHeaders(), Location: location }, extra) });
 }
 
+/** 用 http:// 送來、又不是 GET／HEAD 的請求，回應的內容就是這一句（部署之後的檢查靠它認出「是在這裡被拒絕的」） */
+export const HTTPS_REQUIRED = 'HTTPS required';
+
+// 本機預覽用的主機名稱。只有這兩個；部署到 Cloudflare 的 Worker 不會用這種名稱收到請求
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1'];
+
+/**
+ * 只接受 https。兩個 Worker 收到請求的第一件事就是呼叫這裡：在讀 cookie、讀請求內容、查資料庫、驗證身分之前。
+ * 回傳 null 表示可以往下處理；回傳 Response 表示就用它回應、不要往下做。
+ *
+ * - https：照常處理。
+ * - http 的 GET／HEAD：轉到同一個主機、同一個路徑與查詢參數的 https://（標準連接埠）。
+ * - http 的其他方法（POST 等）：直接拒絕，不轉址。內容已經用明文送出來了：這裡不讀它、不驗證、不建立登入、不寫入任何資料，
+ *   也不叫對方用 https 再送一次（那會讓「用錯網址」看起來像是成功了）。
+ *
+ * 判斷的依據只有請求網址的通訊協定（平台依實際的連線填的）。不看 X-Forwarded-Proto、Host、Origin 之類的標頭：那些對方可以自己寫。
+ *
+ * 本機預覽的例外，兩個條件都成立才放行 http：
+ *   1. 設定裡有 ENVIRONMENT=local（只有 npm run dev 與測試會設定；正式環境沒有這個變數）。這是部署的設定，不是請求的內容。
+ *   2. 請求網址的主機是這台電腦（localhost 或 127.0.0.1）。
+ * 所以就算正式環境誤設了 ENVIRONMENT=local，http 也不會被放行；只送一個標頭也改變不了任何一個條件。
+ */
+export function requireHttps(request, env) {
+  const url = new URL(request.url);
+  if (url.protocol === 'https:') { return null; }
+  if (env && env.ENVIRONMENT === 'local' && LOOPBACK_HOSTS.includes(url.hostname)) { return null; }
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    url.protocol = 'https:';
+    url.port = '';
+    return new Response(null, { status: 301, headers: withHeaders({ ...baseHeaders(), Location: url.toString() }) });
+  }
+  return text(HTTPS_REQUIRED, 403);
+}
+
 /**
  * POST 一定要來自本站自己的頁面：
  * - Origin 標頭必須等於本站網址（瀏覽器送 POST 時會帶；沒有、是 null、或是別的網站都不算）

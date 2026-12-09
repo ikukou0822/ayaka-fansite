@@ -24,6 +24,7 @@
 - [2026-11-15 這一輪修正對應的測試](#2026-11-15-這一輪修正對應的測試)
 - [2026-11-15 第二輪修正對應的測試](#2026-11-15-第二輪修正對應的測試)
 - [2026-11-15 第三輪：送出結果不確定時的說法](#2026-11-15-第三輪送出結果不確定時的說法)
+- [2026-12-09：只接受 https](#2026-12-09只接受-https)
 - [部署](#部署)
 - [管理端的多因素驗證（MFA）](#管理端的多因素驗證mfa)
 - [部署之後的檢查](#部署之後的檢查)
@@ -96,6 +97,7 @@ repo 裡**沒有**的：以上表格的任何一項實際內容。`.gitignore` �
 
 | 項目 | 做法 |
 | --- | --- |
+| 只接受 https | 兩個 Worker 收到請求後做的第一件事，是看請求網址的通訊協定。用 `http://` 來的請求：GET／HEAD 回 `301`，轉到同一個主機、同一個路徑與查詢參數的 `https://`；其他方法（登入、回覆、登出、管理端的寫入）回 `403`（內容是 `HTTPS required`），不轉址。這一步在讀 cookie、讀請求內容、讀金鑰、查資料庫、驗證管理者身分之前：被擋下的請求不會建立登入、不寫入資料、不計入限速，回應不帶 cookie。只看請求網址，不看請求標頭（`X-Forwarded-Proto` 之類的自稱沒有用）。本機預覽的例外要兩個條件都成立：設定是 `ENVIRONMENT=local`，而且主機是 `localhost` 或 `127.0.0.1`。訪客端三個公開的靜態檔不經過 Worker，是例外（見「[已知限制](#已知限制)」）。經過與測試見「[2026-12-09：只接受 https](#2026-12-09只接受-https)」 |
 | 密碼驗證 | 只在伺服器。瀏覽器裡沒有任何「已登入」的旗標；改 localStorage、塞假 cookie 都沒有用 |
 | 密碼的儲存 | `HMAC-SHA-256(PEPPER, 正規化後的密碼)`。合言葉只有一種來源：管理頁用系統的亂數產生器（CSPRNG）取 16 個位元組（128 bit），寫成 8 組十六進位字。**沒有自己取密碼的入口**；登入時也只受理這個格式，資料庫裡就算有別種密碼的雜湊也登不進來。貼上時的整理（大小寫、空白、連字號）不會減少這 128 bit。用 HMAC 而不是 bcrypt／Argon2 這類刻意算得很慢的雜湊，前提就是「密碼是隨機產生的 128 bit，不是人取的字」；將來如果要讓人自己取密碼，必須換成合適的密碼雜湊（KDF），並在正式環境量過 CPU 用量之後才能開放。`PEPPER` 是部署平台的 secret，只拿到資料庫的人沒有它。這些是設計上的前提，不是「不可能被猜中」的保證（`shared/password.js` 開頭有完整的說明） |
 | 登入 cookie | `__Host-room-session`：`Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/`、沒有 `Domain`、`Max-Age` 7 天（`SESSION_TTL_SECONDS` 可調，最長 30 天）。值是 256 bit 的隨機憑證。另外兩個 cookie（登入表單的防偽造編號、語言）也都是 `__Host-`、`Secure`、`HttpOnly` |
@@ -154,12 +156,13 @@ npm ci --ignore-scripts
 | 指令 | 作用 |
 | --- | --- |
 | `npm run dev` | 本機預覽：印出訪客端、管理頁的網址與一組測試用的合言葉；Ctrl+C 結束 |
-| `npm test` | 全部測試（約 4 分鐘） |
+| `npm test` | 全部測試（約 5 分鐘） |
 | `npm run test:unit` | 單元測試（幾秒，不啟動任何服務） |
 | `npm run test:roomjs` | 訪客頁面腳本的測試（不開瀏覽器：回應晚到、登入過期時草稿不會丟） |
 | `npm run test:store` | 資料庫層的測試（本機的 D1：背景清理與換密碼交錯執行） |
 | `npm run test:acceptance` | 驗收測試：對本機跑起來的兩個服務送真的 HTTP 請求 |
 | `npm run test:failclosed` | 故意把設定弄壞，確認服務什麼都不給 |
+| `npm run test:https` | 只接受 https：用正式環境的設定（沒有 `ENVIRONMENT=local`）把兩個服務跑起來，確認 http 的請求被轉址或拒絕、沒有留下任何資料；同樣的設定改用 https 時照常可用 |
 | `npm run test:check` | 「部署後檢查」腳本自己的測試（含一個故意做錯的假服務） |
 | `npm run test:browser` | 用瀏覽器實際操作（手機大小的畫面） |
 | `npm run screenshots` | 產生審查用的截圖（預設放在 `backend/.local/screenshots/`） |
@@ -168,14 +171,15 @@ npm ci --ignore-scripts
 - 本機的服務用 `wrangler dev` 啟動（執行引擎 workerd 和 Cloudflare 正式環境相同），資料庫與儲存桶是本機的模擬。金鑰、合言葉、管理者身分都是每次執行時隨機產生的測試值。
 - 測試環境啟動每個服務時，會等 `wrangler` 自己印出「Ready on …:<連接埠>」而且連接埠和要求的一致才算啟動；連接埠被別的程序搶先用掉時會換一組重來（只看「有沒有回應」的話，偶爾會把別的服務誤認成剛啟動的 Worker）。
 - 管理頁在本機沒有真的 Cloudflare Access：測試用一個「模擬 Access」的小服務代替（自己簽憑證、提供公鑰），或用 wrangler 內建的 `access.dev` 模擬 `ctx.access`。這兩種模擬只在本機成立：Worker 只在 `ENVIRONMENT=local` 時才接受 `http://127.0.0.1` 的團隊網域，正式的設定檔裡不可以有 `ENVIRONMENT` 或 `access.dev`（測試會檢查）。
+- 本機預覽用的是 `http://localhost`。兩個 Worker 只接受 https；`http` 只在「設定是 `ENVIRONMENT=local`，而且主機是 `localhost` 或 `127.0.0.1`」時受理。`npm run dev` 與測試環境會帶這個設定（`tests/helpers/stack.mjs` 的 `LOCAL_ENV`）；自己用 `wrangler dev` 啟動而沒有帶的話，每個頁面都會被轉到 `https://localhost/…`。`https` 的測試用 `wrangler dev --local-protocol https`（wrangler 在這台電腦上自己簽的憑證）。
 - 請用 Chrome、Edge 或 Firefox 開本機預覽。Safari 不接受 `http://localhost` 上的 `Secure` cookie，會登不進去（正式環境是 https，沒有這個問題）。
 - `wrangler dev` 是開發工具：預設會在同一個連接埠多開一組不需要登入的「檢視本機資料」網址（`/cdn-cgi/local/explorer/…`）。測試與 `npm run dev` 已經把它關掉（`X_LOCAL_EXPLORER=false`），部署到 Cloudflare 之後也不存在；但請不要用通道工具把本機預覽公開到網路上。
 - 用已安裝的 Chrome 跑瀏覽器測試：`QA_CHROME_PATH=/path/to/chrome npm run test:browser`。沒有安裝 Playwright 時，瀏覽器測試會全部略過（其餘照跑）。
-- 不需要瀏覽器的測試（`unit`、`roomjs`、`store`、`acceptance`、`failclosed`、`check`）共 122 項；瀏覽器測試 19 項。`wrangler` 的本機工具啟動時可能會試著連到 `workers.cloudflare.com` 取一份模擬用的資料，連不上也不影響測試。
+- 不需要瀏覽器的測試（`unit`、`roomjs`、`store`、`acceptance`、`failclosed`、`https`、`check`）共 143 項；瀏覽器測試 19 項。`wrangler` 的本機工具啟動時可能會試著連到 `workers.cloudflare.com` 取一份模擬用的資料，連不上也不影響測試。
 
 ## 八項驗收對應的測試
 
-全部在本機的受控測試環境執行（2026-11-15 第三輪之後：單元 46、頁面腳本 8、資料庫層 5、HTTP 驗收 39、預設拒絕 6、部署後檢查腳本 18、瀏覽器 19，共 141 項通過）。
+全部在本機的受控測試環境執行（2026-11-15 第三輪之後：單元 46、頁面腳本 8、資料庫層 5、HTTP 驗收 39、預設拒絕 6、部署後檢查腳本 18、瀏覽器 19，共 141 項通過；2026-12-09 加上「只接受 https」之後：單元 54、頁面腳本 8、資料庫層 5、HTTP 驗收 39、預設拒絕 6、只接受 https 9、部署後檢查腳本 22、瀏覽器 19，共 162 項通過）。
 
 | 驗收項目 | 測試（`tests/`） | 怎麼測 |
 | --- | --- | --- |
@@ -293,6 +297,65 @@ Codex 複核 `cd7d3c7` 之後提出的文字修整（`shared/i18n.js`）。上�
 - `scripts/check_deployed.mjs` 最後印出的「仍然要由人確認」清單裡，泡泡那一項的說明跟著改了（只是文字，不影響任何檢查的判定）。
 - 開始部署前重新查閱了官方頁面（2026-11-15），說法收緊成頁面實際寫的：R2 是「走完結帳流程、加上訂閱」，官方文件沒有明寫這一步要不要填付款方式；Zero Trust 各方案的支援管道（Free 是社群論壇與 Discord）補進第二因子的處理順序；DEPLOY.md 的階段 1 加上「結帳頁面的金額與條款由站主自己讀過再確認」。
 - 指令區塊改成只有指令：macOS 預設的終端機（zsh）不會把指令後面的 `#` 當成註解，原本「指令＋說明」的寫法整段貼上會出錯（例如 `BASE=… # 說明` 會讓變數沒有設到）。說明移到區塊外面；`npx wrangler` 的指令改成一次一行。階段 0、階段 3、階段 4、階段 8 的區塊用 zsh 5.9 的互動模式實際貼過（wrangler 的部分用只記錄參數的替身，沒有連到真的帳號）。
+
+## 2026-12-09：只接受 https
+
+**發現的經過**：2026-12-09 站主在正式環境執行 DEPLOY.md 階段 8 的第 1 部分（`check_deployed.mjs` 不需要密碼的檢查；部署的版本是 `2e02a12`）。36 項裡 35 項通過，1 項沒通過：「用 `http://` 連線會被轉到 `https://`」——用 http 連訪客端，直接得到 HTTP 200 的登入頁。
+
+**原因**：訪客端的網址是 `workers.dev`。平台沒有替它把 http 轉到 https（官方的 `workers.dev` 說明頁沒有提到這種轉址；這次的結果就是實測），程式自己也沒有檢查通訊協定，用 http 來的請求照常處理。一般的瀏覽器不會這樣連：`.dev` 整個頂級網域在瀏覽器內建的 HSTS 預載清單上，網址列打 `http://` 也會先被改成 https（沒有在真的 iPhone 上試過）。但不經過瀏覽器的程式可以用 http 連，而且送出的內容在網路上是明文。
+
+**修正**：`shared/util.js` 的 `requireHttps`；兩個 Worker 的 `fetch` 第一行呼叫它。
+
+| 請求 | 現在的回應 |
+| --- | --- |
+| https | 照原本的流程處理，沒有任何改變 |
+| http 的 GET／HEAD | `301`，`Location` 是同一個主機、同一個路徑與查詢參數的 `https://`（標準連接埠）。沒有內容，不發 cookie |
+| http 的其他方法（登入、回覆、登出、管理端的每一種寫入） | `403`，內容是固定的一句 `HTTPS required`，不轉址。內容已經用明文送出來了：不讀它、不驗證合言葉、不建立登入、不寫入資料、不計入限速，也不叫對方用 https 再送一次 |
+
+- **判斷只看請求網址的通訊協定**（平台依實際的連線填的），不看任何請求標頭：`X-Forwarded-Proto: https` 之類的自稱沒有用。
+- **順序**：這項檢查在所有事情之前。讀 cookie、讀請求內容、讀金鑰、查資料庫、管理端的身分驗證都在它後面。
+- **本機預覽的例外**要兩個條件都成立才受理 http：設定裡有 `ENVIRONMENT=local`（只有 `npm run dev` 與測試會帶；正式的設定檔不可以有，測試會檢查），而且請求網址的主機是 `localhost` 或 `127.0.0.1`。前者是部署的設定，後者是平台填的網址，都不是請求可以自己寫的；就算正式環境誤設了 `ENVIRONMENT=local`，用正式網址來的 http 請求也不會被放行。
+- **沒有改的**：https 上的所有行為、cookie 的屬性、CSP 與其他回應標頭、Cloudflare Access 的設定、資料表結構、兩個 `wrangler.jsonc`。
+- **例外**：訪客端三個公開的靜態檔（`/room.css`、`/room.js`、`/favicon.svg`）由平台直接回應、不經過 Worker，用 http 也拿得到；裡面沒有私人內容。見「[已知限制](#已知限制)」。
+
+對應的測試：
+
+| 要確認的事 | 測試（`tests/`） |
+| --- | --- |
+| http 的 GET／HEAD 轉到同一個主機、路徑與參數的 https；帶著有效的登入也拿不到內容 | `unit`「只接受 https：https 照常處理；http 的 GET／HEAD…」；`https`「正式環境的設定（訪客端）：http 的 GET／HEAD…」與管理端那一項 |
+| http 的 POST 在處理之前就被拒絕：正確的合言葉也不建立登入、不計入打錯的次數；有效的登入與表單也不存回覆、不登出；簽章正確的管理者憑證也改不了任何資料 | `https`「…用 http 送出登入…」「…送出回覆或登出…」「…（管理端）…」。每一項都在送出前後比對資料庫（每張表的筆數、限速的計數、設定、照片），再把同樣的請求送到一般的測試環境做對照，確認請求本身是有效的——被拒絕不是因為請求有問題 |
+| 這項檢查在所有事情之前 | `unit`「…（訪客端）：http 的請求在碰到金鑰、資料庫、儲存桶之前就結束…」「…（管理端）…在確認管理者身分之前就結束…」：設定與 `ctx` 換成「一讀就丟錯」的物件，請求內容換成「被讀就記下來」的串流；「…兩個 Worker 處理請求的第一件事…」檢查原始碼 |
+| 請求標頭自稱 https 沒有用 | `unit`「…判斷只看請求網址的通訊協定…」；`https`「…自稱『我是 https』『我在本機』的標頭沒有用」 |
+| 本機的例外要兩個條件都成立 | `unit`「…本機預覽的例外要兩個條件都成立…」（長得像的主機名稱、寫法不同的設定值都不算） |
+| https 的行為沒有變 | `https`「正式環境的設定＋https（訪客端）…」「…（管理端，Access 掛在 Worker 上）…」：同樣的設定改用 https（wrangler 在這台電腦上自簽的憑證），走完登入、看頁面與照片、送出回覆、登出，與管理端的讀寫；修正之前就有的 141 項測試全部通過 |
+| 部署之後驗得到 | `check` 新增的三項判定與「不是本機模式時：『只接受 https』的服務…」；`https`「部署之後的檢查…的判定和 Worker 實際的回應對得上…」（修正後通過；不檢查通訊協定的版本沒通過） |
+| 已知的例外維持現狀 | `https`「已知的例外：訪客端三個公開的靜態檔…」 |
+
+原有的測試只改了啟動的方式：測試環境啟動兩個 Worker 時都帶 `ENVIRONMENT=local`（原本只有管理端帶）；`failclosed` 裡「沒有 `ENVIRONMENT=local` 的管理端不接受本機的模擬 Access」那個情境移到 `https` 的最後一項（那樣的 Worker 現在要用 https 才走得到身分驗證）。
+
+**這些測試抓不抓得到做錯的版本**：把修正故意改壞成下面 13 種，各跑一次 `unit` 與 `https`（第 1、11 種加跑 `check`）。沒有改壞時 63 項全部通過；每一種改壞的版本都有測試失敗。
+
+| 改壞的方式 | 失敗的測試數 |
+| --- | --- |
+| 1. 兩個 Worker 都沒有呼叫這項檢查（等於修正之前的行為） | 12（`https` 的前 7 項與 `unit` 5 項；`https` 最後兩項照常通過，因為 https 上的功能本來就沒有問題） |
+| 2. 只有訪客端沒有呼叫 | 10 |
+| 3. 只有管理端沒有呼叫 | 5 |
+| 4. 相信 `X-Forwarded-Proto: https` | 6 |
+| 5. 本機的例外只看設定、不看主機 | 2（只有 `unit`：這台電腦上的服務主機都是 `localhost`，實際送請求測不到） |
+| 6. 本機的例外只看主機、不看設定 | 10 |
+| 7. POST 也轉址 | 11 |
+| 8. 轉址時掉了查詢參數 | 8 |
+| 9. 轉址一律回首頁 | 8 |
+| 10. 訪客端先照常處理、回應之前才檢查 | 8（登入與登出真的被處理了，資料庫的前後比對抓到） |
+| 11. 拒絕時換成別的句子（檢查腳本靠這一句認出「是在這裡被拒絕的」，不能悄悄改掉） | 3 |
+| 12. 轉址時保留連接埠 | 7 |
+| 13. 條件寫反（擋 https、放行 http） | 16 |
+
+**這些測試證明不了的**：
+
+- 正式環境的實際行為。本機的執行引擎（workerd）裡，用 http 來的請求，Worker 看到的請求網址是 `http://` 開頭；Cloudflare 的邊緣是不是也這樣，查閱的官方頁面沒有直接寫。要重新部署之後，用階段 8 的檢查確認（新增的三項就是在驗這件事）。
+- 管理端用 http 連的時候，正式環境是 Access 先回應還是 Worker 先回應，沒有驗證過。兩種情況都拿不到內容。
+- 真的 iPhone Safari 與泡泡內建的瀏覽器遇到 `http://` 網址時的行為，沒有實測。
 
 ## 部署
 
@@ -462,7 +525,7 @@ TEAM=<團隊名稱>.cloudflareaccess.com
 
 它檢查什麼：
 
-- **不用密碼**：首頁只有登入表單、照片網址回 401、偽造的 cookie 沒有用、回應的標頭、訪客端沒有管理用的網址；用 `http://` 連線會轉到 `https://`（連不上時是「無法判定」，不會算成通過）；管理端的每個網址都被擋下，而且是轉到**預期的團隊網域**（解析轉址網址的主機名稱來比對，不是看網址裡有沒有出現那幾個字；沒有給 `--team-domain` 時這一項是無法判定）。
+- **不用密碼**：首頁只有登入表單、照片網址回 401、偽造的 cookie 沒有用、回應的標頭、訪客端沒有管理用的網址；用 `http://` 連線會轉到 `https://`（連不上時是「無法判定」，不會算成通過）；用 `http://` 連一個帶路徑與參數的網址，要轉到**同一個路徑、同樣參數**的 `https://`（轉回首頁、掉了參數、或照常處理都是沒通過）；用 `http://` 送出登入表單，要**在處理之前就被拒絕**——只有 `403`、內容是 `HTTPS required`、沒有 cookie 才算通過，走到後面的檢查才被拒絕的 `403` 不算（腳本送的是固定的假字串，不是合言葉；合言葉不可以用 http 送）；管理端的每個網址都被擋下，而且是轉到**預期的團隊網域**（解析轉址網址的主機名稱來比對，不是看網址裡有沒有出現那幾個字；沒有給 `--team-domain` 時這一項是無法判定）；管理端用 `http://` 連線也拿不到內容（轉到 https、被 Access 轉到登入頁，或被拒絕）。不用密碼的檢查共 39 項（2026-12-09 之前是 36 項；多的是上面三項 http 的檢查）。
 - **`--photo-id`（需要測試階段的訪客密碼）**：同一張測試圖的縮圖與原圖——沒登入拿不到；偽造的 cookie 拿不到；登入後拿得到，回應標明不可快取、檔案裡沒有附加資料；**登入的人讀過之後，沒登入的人用同一個網址（以及加參數、帶 Range、HEAD）還是拿不到**；登出後舊的 cookie 拿不到；站主撤銷所有登入後拿不到；換密碼後拿不到、舊密碼不能再登入。
   其中「撤銷」與「換密碼」要到管理頁按按鈕，腳本會停下來等你（加 `--no-prompt` 就不等，這兩項記為無法判定）。
 - **`--reply`**：登入後送出一則標明是測試的回覆，同一則再送兩次（同一次登入重送、重新登入之後重送），再請你到管理頁的收件匣確認收到、而且**只有一則**（確認後請刪掉）。腳本自己看不到資料庫，「只有一則」要由人確認。
@@ -543,6 +606,7 @@ TEAM=<團隊名稱>.cloudflareaccess.com
 - **照片清理看的是檔案的結構，不解碼影像**：藏在壓縮資料或畫面本身裡的東西，伺服器看不到；那一層靠上傳前由瀏覽器整張重新編碼。不經過管理頁、直接把原檔送到伺服器的話：Exif 裡的拍攝方向也會被去掉（照片會回到儲存時的方向），色彩描述檔（ICC）也會去掉（廣色域的照片顏色會偏淡）。請一律從管理頁上傳。
 - **切換語言、重新整理或關掉分頁時，寫到一半的回覆不會留下來**（草稿只存在那一頁的輸入欄裡，不寫進瀏覽器的儲存空間）。登入過期時不會丟，因為那時不用離開頁面。
 - **回覆的去重認的是送出編號，重新整理之後就是新的編號**：回覆其實已經存好、只是成功的回應沒有送到時，留在同一頁重送（包含中間重新登入）只會有一筆；但如果重新整理或重新打開頁面，再打一次同樣的內容，會存成第二則。伺服器不會只因為文字相同就當成重複（那樣的話，想送兩則一樣的話也送不出去）。同一個送出編號配上改過的內容，會當成新的一則存下來（兩個版本都留著）。
+- **訪客端三個公開的靜態檔用 `http://` 也拿得到**：`/room.css`、`/room.js`、`/favicon.svg` 是平台的「靜態檔案」。請求的網址對得上檔案時由平台直接回應，Worker 的程式不會執行（官方文件寫的預設順序；本機的執行引擎實測也是：GET／HEAD 回檔案，其他方法回 `405`），所以「只接受 https」的檢查管不到它們。這三個檔沒登入本來就拿得到，裡面沒有私人內容；頁面一律在 https 上，瀏覽器載入它們用的也是 https。要連它們也轉到 https，得讓每個請求都先經過 Worker（`wrangler.jsonc` 的 `assets.run_worker_first`，再由 Worker 透過 `ASSETS` 綁定把檔案送出去）：靜態檔的請求會變成要算 Worker 的請求，`_headers` 的標頭與快取行為也要重新確認。2026-12-09 的修正沒有做這一步；正式環境的實際行為要部署後才確認得到。
 - **`check_deployed.mjs` 的 `--preview-url`、`--r2-url` 證明不了「已經關閉」**，只抓得到「開著」。預覽網址與儲存桶公開入口是不是關閉，要看後台或 `wrangler` 的設定。
 - **直接在分頁裡打開一張照片**（例如沒有 JavaScript 時）會看到瀏覽器內建的看圖頁；因為 CSP 不允許 inline 樣式，它的置中與縮放樣式不會套用，照片本身正常顯示。
 - 管理頁的上傳表單需要 JavaScript；訪客端沒有 JavaScript 也能用。
@@ -558,7 +622,7 @@ backend/
 ├─ package.json              指令與相依套件（wrangler、jose）；package-lock.json 鎖定版本
 ├─ migrations/0001_init.sql  資料表結構（沒有資料）
 ├─ shared/                   兩個服務共用的程式
-│   ├─ util.js               雜湊、cookie、回應標頭、有上限的請求讀取、Origin 檢查
+│   ├─ util.js               雜湊、cookie、回應標頭、有上限的請求讀取、Origin 檢查、只接受 https 的檢查
 │   ├─ password.js           合言葉：用系統亂數產生（128 bit）、貼上時的整理、雜湊
 │   ├─ store.js              資料庫的讀寫（登入狀態、限速、內容、回覆）
 │   ├─ jpeg.js               JPEG 的檢查與清理（照白名單重排，只留影像本身）
@@ -586,6 +650,7 @@ backend/
     ├─ store.spec.mjs        資料庫層的測試（本機的 D1）
     ├─ acceptance.spec.mjs   驗收測試（HTTP）
     ├─ failclosed.spec.mjs   設定壞掉時一律拒絕
+    ├─ https.spec.mjs        只接受 https：正式環境的設定下，http 的請求被轉址或拒絕、不留下任何資料；https 照常可用
     ├─ check_deployed.spec.mjs   「部署後檢查」腳本自己的測試
     ├─ browser.spec.mjs      瀏覽器測試
     ├─ helpers/              啟動本機測試環境、模擬 Access、測試用的 HTTP 用戶端
@@ -627,3 +692,13 @@ backend/
 - DDoS 防護的適用範圍：<https://developers.cloudflare.com/ddos-protection/about/>；WAF：<https://developers.cloudflare.com/waf/>
 - Workers Caching（需要另外啟用；`private`／`no-store` 的回應不會被快取）：<https://developers.cloudflare.com/workers/cache/configuration/>
 - `wrangler secret put` 會建立新版本並立刻部署：<https://developers.cloudflare.com/workers/configuration/secrets/>；不在互動式終端機時從標準輸入讀值（**非官方**的文件整理；鎖定的 wrangler 4.162.0 的程式碼也是這樣寫的）：<https://mintlify.com/cloudflare/workers-sdk/commands/secret>
+
+2026-12-09 做「只接受 https」的修正時查閱：
+
+- `workers.dev` 的說明頁沒有提到 http 轉 https、TLS 或 HSTS（頁面標示 2026-11-06 更新）：<https://developers.cloudflare.com/workers/configuration/routing/workers-dev/>
+- 同時有靜態檔與 Worker 程式時，預設先找對得上的靜態檔，找不到才執行 Worker；`run_worker_first` 可以改成每個請求（或指定的路徑）都先執行 Worker（2026-11-12 更新）：<https://developers.cloudflare.com/workers/static-assets/routing/worker-script/>。`run_worker_first` 預設是 `false`；`ASSETS` 綁定的 `env.ASSETS.fetch()`（2026-11-30 更新）：<https://developers.cloudflare.com/workers/static-assets/binding/>
+- 靜態檔的請求免費、不限量；交給 Worker 程式處理的請求照 Workers 的價格計（2026-11-12 更新）：<https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/>
+- 用 Access 保護 Worker 的說明頁（2026-11-02 更新）沒有寫 http 與 https 的差別，也沒有寫重新部署會不會保留掛在 Worker 上的 Access：<https://developers.cloudflare.com/workers/configuration/cloudflare-access/>
+- `.dev` 頂級網域在 HSTS 預載清單上，每一個 `.dev` 網站都要用 https（Google Registry）：<https://www.registry.google/domains/dev/>
+
+這幾頁都沒有直接寫「用 http 來的請求，Worker 看到的請求網址是 `http://` 開頭」。這一點在本機的執行引擎上成立，正式環境要重新部署後用階段 8 確認。

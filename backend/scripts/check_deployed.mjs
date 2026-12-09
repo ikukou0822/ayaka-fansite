@@ -40,6 +40,7 @@ import { writeFileSync } from 'node:fs';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { inspectJpeg } from '../shared/jpeg.js';
+import { HTTPS_REQUIRED } from '../shared/util.js';
 
 export const MANUAL_ITEMS = [
   ['管理端的多因素驗證（MFA）', '用無痕視窗打開管理端，完成第一個登入步驟後「不要」完成第二因子：應該進不了管理頁。完成第二因子後才進得去。Access 的應用程式與政策兩層的 MFA 設定都不可以是 Disable MFA。'],
@@ -67,21 +68,74 @@ export function normalizeTeamDomain(value) {
 
 /**
  * 用 http:// 連線的結果該怎麼判定。outcome：{ status, location, gate } 或 { error }
- * - 轉到同一個主機的 https:// → 通過
+ * - 轉到同一個主機的 https:// → 通過（有給 pathAndQuery 時，路徑與查詢參數也要一模一樣）
  * - 用 http 就拿得到頁面內容 → 沒通過
+ * - 有給 pathAndQuery（檢查的是一個要登入才看得到的網址）時，HTTP 401／404 → 沒通過：
+ *   那是 Worker 自己照常處理這個請求時的回應，表示它沒有先轉到 https
  * - 連不上、逾時等一般的網路錯誤 → 無法判定（可能是對方不收 http，也可能只是這台電腦的網路問題）
  */
-export function judgePlainHttp(outcome, httpsUrl) {
+export function judgePlainHttp(outcome, httpsUrl, pathAndQuery = null) {
   if (outcome.error) { return unknown(`連線失敗（${outcome.error}）：分不出是對方不接受 http，還是這台電腦的網路問題`); }
   const host = new URL(httpsUrl).host;
   if ([301, 302, 307, 308].includes(outcome.status)) {
     let target = null;
     try { target = new URL(outcome.location); } catch (err) { /* 不是完整的網址 */ }
-    if (target && target.protocol === 'https:' && target.host === host) { return pass(`HTTP ${outcome.status} → https://${target.host}`); }
+    if (target && target.protocol === 'https:' && target.host === host) {
+      if (pathAndQuery !== null && target.pathname + target.search !== pathAndQuery) { return fail(`HTTP ${outcome.status} 轉到 https://${target.host}，但路徑或參數變了（${target.pathname}${target.search ? '?…' : ''}）`); }
+      return pass(`HTTP ${outcome.status} → https://${target.host}${pathAndQuery !== null ? '，路徑與參數不變' : ''}`);
+    }
     return fail(`HTTP ${outcome.status} 轉到 ${outcome.location || '（沒有 Location）'}，不是同一個主機的 https://`);
   }
   if (outcome.status >= 200 && outcome.status < 300) { return fail(`用 http 連線直接得到 HTTP ${outcome.status}${outcome.gate ? '（登入頁）' : ''}，沒有轉到 https`); }
+  if (pathAndQuery !== null && [401, 404].includes(outcome.status)) { return fail(`用 http 連線得到 HTTP ${outcome.status}：伺服器照常處理了這個請求，沒有先轉到 https`); }
   return unknown(`HTTP ${outcome.status}：沒有轉到 https，也沒有提供頁面內容；請用瀏覽器確認`);
+}
+
+/**
+ * 用 http:// 送出登入表單（POST）的結果該怎麼判定。outcome：{ status, location, text, cookies } 或 { error }
+ * 伺服器應該在處理之前就拒絕：HTTP 403，內容是固定的一句（shared/util.js 的 HTTPS_REQUIRED）。
+ * - 就是那個拒絕 → 通過
+ * - 回應裡有 cookie、或是別的回應（例如走到防偽造檢查才被拒絕的 403、登入頁、303）→ 沒通過：伺服器處理了用 http 送來的請求
+ * - 被轉到 https（有別的東西在前面代為轉址）、被限速、伺服器錯誤、連不上 → 無法判定
+ */
+export function judgePlainHttpPost(outcome) {
+  if (outcome.error) { return unknown(`連線失敗（${outcome.error}）：分不出是對方不接受 http，還是這台電腦的網路問題`); }
+  if (outcome.cookies > 0) { return fail(`HTTP ${outcome.status}，回應裡有 cookie：伺服器處理了用 http 送來的請求`); }
+  if (outcome.status === 403 && (outcome.text || '').trim() === HTTPS_REQUIRED) { return pass(`HTTP 403（${HTTPS_REQUIRED}）`); }
+  if (outcome.status === 429 || outcome.status >= 500) { return unknown(`HTTP ${outcome.status}：這一次沒有得到可以判斷的回應，請稍後再試`); }
+  if ([301, 302, 307, 308].includes(outcome.status)) { return unknown(`HTTP ${outcome.status} 轉到 ${redirectTarget(outcome.location)}：請求沒有被處理，但不是預期的「直接拒絕」；請確認是誰轉的`); }
+  return fail(`HTTP ${outcome.status}：不是「只接受 https」的拒絕（預期 HTTP 403、內容是 ${HTTPS_REQUIRED}）；伺服器可能照常處理了用 http 送來的請求`);
+}
+
+/** 回應裡有沒有管理頁的內容 */
+function hasAdminContent(text) {
+  return (text || '').includes('收件匣') || (text || '').includes('admin__');
+}
+
+/**
+ * 管理端用 http:// 連線的結果該怎麼判定。outcome：{ status, location, text } 或 { error }
+ * 拿不到內容就算通過（和「沒登入時被擋下」同一個標準）：
+ * - 轉到同一個主機的 https://，或被 Cloudflare Access 轉到登入頁（有給團隊網域時，要是那一個）→ 通過
+ * - HTTP 401／403，而且回應裡沒有管理頁的內容 → 通過
+ * - 用 http 就得到 2xx、回應裡有管理頁的內容、轉到別的地方 → 沒通過
+ * - 其他（伺服器錯誤、被限速、連不上）→ 無法判定
+ */
+export function judgeAdminPlainHttp(outcome, httpsUrl, teamHost) {
+  if (outcome.error) { return unknown(`連線失敗（${outcome.error}）：分不出是對方不接受 http，還是這台電腦的網路問題`); }
+  if (hasAdminContent(outcome.text)) { return fail(`用 http 連線得到 HTTP ${outcome.status}，回應裡有管理頁的內容`); }
+  if (outcome.status >= 200 && outcome.status < 300) { return fail(`用 http 連線直接得到 HTTP ${outcome.status}，沒有轉到 https`); }
+  if ([301, 302, 303, 307, 308].includes(outcome.status)) {
+    let target = null;
+    try { target = new URL(outcome.location); } catch (err) { /* 不是完整的網址 */ }
+    if (target && target.protocol === 'https:' && target.host === new URL(httpsUrl).host) { return pass(`HTTP ${outcome.status} → https://${target.host}`); }
+    if (target && target.protocol === 'https:' && /^[a-z0-9-]+\.cloudflareaccess\.com$/.test(target.hostname)) {
+      if (teamHost && target.hostname !== teamHost) { return fail(`HTTP ${outcome.status} 轉到 ${target.hostname}，不是預期的 ${teamHost}`); }
+      return pass(`HTTP ${outcome.status} → ${target.hostname}（Cloudflare Access 的登入頁）`);
+    }
+    return fail(`HTTP ${outcome.status} 轉到 ${redirectTarget(outcome.location)}，不是同一個主機的 https://，也不是 Cloudflare Access`);
+  }
+  if ([401, 403].includes(outcome.status)) { return pass(`HTTP ${outcome.status}，沒有管理頁的內容`); }
+  return unknown(`HTTP ${outcome.status}：這一次沒有得到可以判斷的回應，請稍後再試`);
 }
 
 /**
@@ -114,6 +168,17 @@ export function hasProjectHeaders(headers) {
 function fromOurWorker(outcome) {
   if (hasProjectHeaders(outcome.headers)) { return true; }
   return ['action="/login"', 'data-reply-form', 'admin__', 'Forbidden (', '/room.css'].some((marker) => (outcome.text || '').includes(marker));
+}
+
+/** 用 http:// 送一個請求（不跟著轉址）。回傳 { status, location, text, cookies }；連不上時是 { error } */
+async function plainRequest(url, init = {}) {
+  try {
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000), ...init });
+    const text = Buffer.from(await res.arrayBuffer()).toString('utf8');
+    return { status: res.status, location: res.headers.get('location') || '', text, cookies: res.headers.getSetCookie().length };
+  } catch (err) {
+    return { error: (err.cause && err.cause.code) || err.name || 'error' };
+  }
 }
 
 /** 轉址的目的地主機（只給說明文字用） */
@@ -337,15 +402,15 @@ export async function runChecks(options, io = {}) {
   });
 
   if (!options.local) {
-    let outcome;
-    try {
-      const plain = await fetch(visitor.replace(/^https:/, 'http:') + '/', { redirect: 'manual', signal: AbortSignal.timeout(15000) });
-      const body = Buffer.from(await plain.arrayBuffer()).toString('utf8');
-      outcome = { status: plain.status, location: plain.headers.get('location') || '', gate: body.includes('action="/login"') };
-    } catch (err) {
-      outcome = { error: (err.cause && err.cause.code) || err.name || 'error' };
-    }
-    record('visitor.plain-http', '用 http:// 連線會被轉到 https://', judgePlainHttp(outcome, visitor));
+    const plainBase = visitor.replace(/^https:/, 'http:');
+    const home = await plainRequest(plainBase + '/');
+    record('visitor.plain-http', '用 http:// 連線會被轉到 https://', judgePlainHttp(home.error ? home : { ...home, gate: home.text.includes('action="/login"') }, visitor));
+    // 帶著路徑與查詢參數的 http 請求：要轉到同一個路徑、同樣參數的 https（不是一律轉回首頁）
+    const probePath = `/photo/${fakeId}/thumb?check=plain-http&n=1`;
+    record('visitor.plain-http-path', '用 http:// 連其他網址：轉到同一個路徑與參數的 https://', judgePlainHttp(await plainRequest(plainBase + probePath), visitor, probePath));
+    // 用 http 送出登入表單：伺服器要在處理之前就拒絕。這裡送的是固定的假字串，不是訪客密碼——真正的密碼不可以用 http 送
+    const posted = await plainRequest(plainBase + '/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: plainBase }, body: 'csrf=plain-http-check&password=plain-http-check' });
+    record('visitor.plain-http-post', '用 http:// 送出的登入請求，在處理之前就被拒絕', judgePlainHttpPost(posted));
   }
 
   /* ----- 測試圖：同一個網址在各種登入狀態下 ----- */
@@ -520,7 +585,7 @@ export async function runChecks(options, io = {}) {
     const adminSession = () => new Session(admin);
     /** 沒登入的請求被擋下來：轉到 Cloudflare Access 的網域（只看解析出來的主機名稱），或 401／403；而且回應裡沒有管理頁的內容 */
     const blocked = (r) => {
-      const noContent = !r.text.includes('收件匣') && !r.text.includes('admin__');
+      const noContent = !hasAdminContent(r.text);
       if ([401, 403].includes(r.status)) { return noContent; }
       const verdict = judgeAccessRedirect(r, admin, teamHost);
       return noContent && verdict.status !== 'fail';
@@ -552,6 +617,9 @@ export async function runChecks(options, io = {}) {
       }
       return true;
     });
+    if (!options.local) {
+      record('admin.plain-http', '管理端用 http:// 連線拿不到內容（轉到 https、被 Access 轉到登入頁，或被拒絕）', judgeAdminPlainHttp(await plainRequest(admin.replace(/^https:/, 'http:') + '/'), admin, teamHost));
+    }
   }
 
   /* ----- 其他入口：預覽網址、儲存桶的公開網址（有提供才檢查；沒提供的話要由人到後台確認） ----- */

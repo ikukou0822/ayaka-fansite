@@ -9,13 +9,15 @@ import { fileURLToPath } from 'node:url';
 
 import {
   escapeHtml, cookie, parseCookies, sameOrigin, secretOk, safeEqual, sha256Hex, hmacHex, randomToken, randomHex,
-  baseHeaders, readBody, readForm, HttpError, formatDate, formatTime, html, redirect, toHex,
+  baseHeaders, readBody, readForm, HttpError, formatDate, formatTime, html, redirect, toHex, requireHttps, HTTPS_REQUIRED,
 } from '../shared/util.js';
 import { normalizePassword, generatePassword, formatPassword, isInvitationPassword, hashPassword, pepperCheck, PASSWORD_BYTES } from '../shared/password.js';
 import { walkJpeg, inspectJpeg, stripJpeg, JFIF_HEADER, adobeSegment } from '../shared/jpeg.js';
 import { STRINGS, LANGS, tr } from '../shared/i18n.js';
 import { requireAdmin, AccessError } from '../admin/src/access.js';
 import { STATIC_FILES } from '../admin/src/static.generated.js';
+import visitorWorker from '../visitor/src/index.js';
+import adminWorker from '../admin/src/index.js';
 import { parseEvents, operationOf, summarize, formatReport, validCpu, validLimit, UNREADABLE_URL, OTHER_EVENT, MAIN_OPERATIONS } from '../scripts/cpu_report.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -638,6 +640,195 @@ test('管理者身分：沒有通過 Access（沒有 ctx.access、也沒有憑�
   for (const team of ['', 'https://REPLACE-ME.cloudflareaccess.com.evil.example', 'http://team.cloudflareaccess.com', 'https://evil.example', 'http://127.0.0.1:8080']) {
     await assert.rejects(requireAdmin(withJwt, { ...accessEnv, TEAM_DOMAIN: team }, {}), denied('not-configured'), team);
   }
+});
+
+/* ---------- 只接受 https ---------- */
+
+const PLAIN = 'http://ayaka-room.example.workers.dev';
+const SECURE = 'https://ayaka-room.example.workers.dev';
+const PHOTO_ID = '0123456789abcdef0123456789abcdef';
+/** 只能讀 url 與 method 的假請求：標頭、內容等其他任何東西一被讀取就丟錯 */
+const bareRequest = (url, method = 'GET') => new Proxy({ url, method }, {
+  get(target, key) { if (key === 'url' || key === 'method') { return target[key]; } throw new Error(`requireHttps 不應該讀取 request.${String(key)}`); },
+});
+/** 一被讀取就丟錯的物件（readable 裡列出的名稱除外）：用來確認被擋下的請求沒有碰到金鑰、資料庫、儲存桶或身分驗證 */
+const untouchable = (name, readable = {}) => new Proxy(readable, {
+  get(target, key) { if (typeof key === 'symbol' || key in target) { return target[key]; } throw new Error(`${name}.${String(key)} 不應該被讀取`); },
+});
+/** 帶著內容的 POST；回傳 { request, read }：read() 回報內容有沒有被讀取過 */
+function postWithBody(url, headers = {}) {
+  let pulled = false;
+  const body = new ReadableStream({
+    pull(controller) { pulled = true; controller.enqueue(new TextEncoder().encode('csrf=x&password=0000-0000')); controller.close(); },
+  }, { highWaterMark: 0 });
+  const request = new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body, duplex: 'half' });
+  return { request, read: () => pulled || request.bodyUsed };
+}
+
+test('只接受 https：https 照常處理；http 的 GET／HEAD 轉到同一個主機、同一個路徑與參數的 https', () => {
+  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE']) {
+    assert.equal(requireHttps(bareRequest(`${SECURE}/login?x=1`, method), {}), null, `https 的 ${method} 不受影響`);
+  }
+  const targets = ['/', '/?lang=zh', '/session', '/robots.txt', '/lang/zh', `/photo/${PHOTO_ID}/full`, `/photo/${PHOTO_ID}/thumb?probe=1&name=a%20b&next=%2F`, '/no/such/page?a=1&a=2'];
+  for (const method of ['GET', 'HEAD']) {
+    for (const target of targets) {
+      const res = requireHttps(bareRequest(PLAIN + target, method), {});
+      assert.equal(res.status, 301, `${method} ${target}`);
+      assert.equal(res.headers.get('location'), SECURE + target, '同一個主機、路徑與參數都不變');
+      assert.equal(res.body, null, '轉址的回應沒有內容');
+      assert.equal(res.headers.getSetCookie().length, 0, '不發任何 cookie');
+      assert.equal(res.headers.get('cache-control'), 'private, no-store');
+      assert.match(res.headers.get('content-security-policy'), /^default-src 'none';/);
+    }
+  }
+  // 用別的連接埠送來的 http：轉到標準的 https（不帶連接埠）
+  assert.equal(requireHttps(bareRequest('http://ayaka-room.example.workers.dev:8080/a?b=c'), {}).headers.get('location'), `${SECURE}/a?b=c`);
+  assert.equal(requireHttps(bareRequest('http://ayaka-room.example.workers.dev:80/'), {}).headers.get('location'), `${SECURE}/`);
+});
+
+test('只接受 https：http 的 POST 等方法直接拒絕——不轉址、不發 cookie、回應是固定的一句話', async () => {
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+    for (const target of ['/login', '/reply', '/logout', '/photos', '/access/generate', '/anything?x=1']) {
+      const res = requireHttps(bareRequest(PLAIN + target, method), {});
+      assert.equal(res.status, 403, `${method} ${target}`);
+      assert.equal(await res.text(), HTTPS_REQUIRED);
+      assert.equal(res.headers.get('location'), null, '不轉址：內容已經用明文送出，不叫對方再送一次');
+      assert.equal(res.headers.getSetCookie().length, 0);
+      assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    }
+  }
+  assert.equal(HTTPS_REQUIRED, 'HTTPS required', '部署之後的檢查靠這一句認出「是在這裡被拒絕的」，要改的話兩邊一起改');
+});
+
+test('只接受 https：判斷只看請求網址的通訊協定——標頭一個都不讀，對方寫什麼都沒有用', async () => {
+  // bareRequest 的標頭一被讀取就會丟錯；上面兩個測試能通過，就表示 requireHttps 沒有讀任何標頭或內容。
+  // 這裡再用真的請求帶上各種「我是 https」「我在本機」的標頭，交給兩個 Worker 處理
+  const claims = {
+    'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on', 'X-Forwarded-Scheme': 'https', 'X-Forwarded-Port': '443', 'X-Forwarded-Host': 'localhost',
+    Forwarded: 'for=127.0.0.1;proto=https;host=localhost', 'CF-Visitor': '{"scheme":"https"}', 'X-Url-Scheme': 'https', 'Front-End-Https': 'on',
+    Origin: SECURE, Referer: `${SECURE}/`, 'Upgrade-Insecure-Requests': '1', 'X-Real-Ip': '127.0.0.1', 'CF-Connecting-Ip': '127.0.0.1',
+  };
+  for (const worker of [visitorWorker, adminWorker]) {
+    const env = untouchable('env', { ENVIRONMENT: undefined });
+    const page = await worker.fetch(new Request(`${PLAIN}/?x=1`, { headers: claims }), env, untouchable('ctx'));
+    assert.equal(page.status, 301);
+    assert.equal(page.headers.get('location'), `${SECURE}/?x=1`);
+    const { request, read } = postWithBody(`${PLAIN}/login`, claims);
+    const post = await worker.fetch(request, env, untouchable('ctx'));
+    assert.equal(post.status, 403);
+    assert.equal(await post.text(), HTTPS_REQUIRED);
+    assert.equal(read(), false, '請求的內容沒有被讀取');
+  }
+});
+
+test('只接受 https：本機預覽的例外要兩個條件都成立——設定是 ENVIRONMENT=local，而且主機是這台電腦', () => {
+  const local = { ENVIRONMENT: 'local' };
+  for (const url of ['http://localhost:8787/', 'http://127.0.0.1:8787/photo/x/full?a=1', 'http://localhost/', 'http://LOCALHOST:8787/login']) {
+    for (const method of ['GET', 'POST']) { assert.equal(requireHttps(bareRequest(url, method), local), null, `${method} ${url}`); }
+  }
+  // 只有設定、主機不是這台電腦：不放行（正式環境誤設了 ENVIRONMENT=local 也一樣）
+  for (const url of [`${PLAIN}/`, 'http://localhost.example.com/', 'http://127.0.0.1.example.com/', 'http://app.localhost/', 'http://localhost./', 'http://127.0.0.2/', 'http://0.0.0.0:8787/', 'http://[::1]:8787/', 'http://192.168.1.10:8787/']) {
+    assert.equal(requireHttps(bareRequest(url), local).status, 301, url);
+    assert.equal(requireHttps(bareRequest(url, 'POST'), local).status, 403, url);
+  }
+  // 只有主機是這台電腦、設定不是 local：不放行
+  for (const env of [{}, undefined, null, { ENVIRONMENT: '' }, { ENVIRONMENT: 'production' }, { ENVIRONMENT: 'LOCAL' }, { ENVIRONMENT: 'local ' }, { ENVIRONMENT: true }, { environment: 'local' }, { LOCAL: '1' }]) {
+    for (const url of ['http://localhost:8787/', 'http://127.0.0.1:8787/']) {
+      assert.equal(requireHttps(bareRequest(url), env).status, 301, `${JSON.stringify(env)} ${url}`);
+      assert.equal(requireHttps(bareRequest(url, 'POST'), env).status, 403, `${JSON.stringify(env)} ${url}`);
+    }
+  }
+  // 轉址的目的地一律是標準連接埠的 https，就算是本機的位址
+  assert.equal(requireHttps(bareRequest('http://localhost:8787/a?b=1'), {}).headers.get('location'), 'https://localhost/a?b=1');
+});
+
+test('只接受 https（訪客端）：http 的請求在碰到金鑰、資料庫、儲存桶之前就結束——不讀內容、不驗證合言葉、不建立登入、不存回覆', async () => {
+  const env = () => untouchable('env', { ENVIRONMENT: undefined });   // 除了 ENVIRONMENT，讀任何一個設定（PEPPER、SESSION_SECRET、DB、PHOTOS…）都會丟錯
+  const cookies = { Cookie: `__Host-room-session=${'a'.repeat(43)}; __Host-room-csrf=${'b'.repeat(43)}; __Host-room-lang=zh` };
+  for (const method of ['GET', 'HEAD']) {
+    for (const target of ['/', '/?lang=zh', '/session', '/robots.txt', '/lang/zh', `/photo/${PHOTO_ID}/thumb`, `/photo/${PHOTO_ID}/full?x=1`, '/room.css', '/nothing-here']) {
+      const res = await visitorWorker.fetch(new Request(PLAIN + target, { method, headers: cookies }), env(), untouchable('ctx'));
+      assert.equal(res.status, 301, `${method} ${target}`);
+      assert.equal(res.headers.get('location'), SECURE + target);
+      assert.equal(res.headers.getSetCookie().length, 0, '語言的 cookie 也不發');
+      assert.equal((await res.arrayBuffer()).byteLength, 0);
+    }
+  }
+  for (const target of ['/login', '/reply', '/logout', '/nothing-here']) {
+    const { request, read } = postWithBody(PLAIN + target, { ...cookies, Origin: PLAIN, 'Sec-Fetch-Site': 'same-origin' });
+    const res = await visitorWorker.fetch(request, env(), untouchable('ctx'));
+    assert.equal(res.status, 403, target);
+    assert.equal(await res.text(), HTTPS_REQUIRED);
+    assert.equal(res.headers.getSetCookie().length, 0, '沒有建立登入，也沒有清掉 cookie');
+    assert.equal(read(), false, `${target}：請求的內容沒有被讀取`);
+  }
+  for (const method of ['PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+    const res = await visitorWorker.fetch(new Request(`${PLAIN}/`, { method }), env(), untouchable('ctx'));
+    assert.equal(res.status, 403, method);
+    assert.equal(await res.text(), HTTPS_REQUIRED);
+  }
+});
+
+test('只接受 https（管理端）：http 的請求在確認管理者身分之前就結束——就算已經通過 Access，也不讀內容、不寫入任何資料', async () => {
+  const env = () => untouchable('env', { ENVIRONMENT: undefined });
+  // 「已經通過 Access」的兩種樣子都帶上：平台給的 ctx.access，與簽章憑證的標頭。兩者都不應該被讀取
+  const ctx = () => ({ access: untouchable('ctx.access') });
+  const headers = { 'Cf-Access-Jwt-Assertion': 'a.b.c', Cookie: 'CF_Authorization=a.b.c', Origin: PLAIN, 'Sec-Fetch-Site': 'same-origin' };
+  for (const method of ['GET', 'HEAD']) {
+    for (const target of ['/', '/photos', '/content', '/access', '/export.json', '/admin.css', '/admin.js', `/photo/${PHOTO_ID}/full`, '/?page=2']) {
+      const res = await adminWorker.fetch(new Request(PLAIN + target, { method, headers }), env(), ctx());
+      assert.equal(res.status, 301, `${method} ${target}`);
+      assert.equal(res.headers.get('location'), SECURE + target);
+      assert.equal((await res.arrayBuffer()).byteLength, 0);
+    }
+  }
+  const writes = ['/photos', '/content', '/access/generate', '/access/revoke', '/access/unlock', `/replies/${PHOTO_ID}/delete`, `/photos/${PHOTO_ID}`, `/photos/${PHOTO_ID}/delete`];
+  for (const target of writes) {
+    const { request, read } = postWithBody(PLAIN + target, headers);
+    const res = await adminWorker.fetch(request, env(), ctx());
+    assert.equal(res.status, 403, target);
+    assert.equal(await res.text(), HTTPS_REQUIRED, `${target}：是被「只接受 https」擋下的，不是走到身分驗證才被拒絕`);
+    assert.equal(read(), false, `${target}：請求的內容沒有被讀取`);
+  }
+});
+
+test('只接受 https：https 的請求照原本的流程處理；本機預覽（ENVIRONMENT=local＋這台電腦）的 http 也是', async () => {
+  // 訪客端：robots.txt 不需要金鑰；首頁與登入在金鑰沒設定時是「準備中」（原本的行為）——表示請求有走到原本的程式
+  const robots = await visitorWorker.fetch(new Request(`${SECURE}/robots.txt`), {}, {});
+  assert.equal(robots.status, 200);
+  assert.equal(await robots.text(), 'User-agent: *\nDisallow:\n');
+  const home = await visitorWorker.fetch(new Request(`${SECURE}/`), {}, {});
+  assert.equal(home.status, 503);
+  assert.ok((await home.text()).includes('ただいま準備中です'));
+  const login = await visitorWorker.fetch(postWithBody(`${SECURE}/login`, { Origin: SECURE }).request, {}, {});
+  assert.equal(login.status, 503, 'https 的 POST 沒有被「只接受 https」擋下');
+  assert.equal(await visitorWorker.fetch(new Request(`${SECURE}/`, { method: 'PUT' }), {}, {}).then((r) => r.status), 405);
+  // 管理端：沒有通過 Access 的 https 請求，照原本的流程在身分驗證被拒絕
+  const admin = await adminWorker.fetch(new Request(`${SECURE}/`), {}, {});
+  assert.equal(admin.status, 403);
+  assert.equal(await admin.text(), 'Forbidden (not-configured)\n');
+  const write = await adminWorker.fetch(postWithBody(`${SECURE}/access/generate`, { Origin: SECURE }).request, {}, {});
+  assert.equal(await write.text(), 'Forbidden (not-configured)\n');
+  // 本機預覽
+  for (const base of ['http://localhost:8787', 'http://127.0.0.1:8787']) {
+    assert.equal((await visitorWorker.fetch(new Request(`${base}/robots.txt`), { ENVIRONMENT: 'local' }, {})).status, 200, base);
+    assert.equal((await adminWorker.fetch(new Request(`${base}/`), { ENVIRONMENT: 'local' }, {})).status, 403, '本機預覽的管理端：通過「只接受 https」之後，照樣要驗證身分');
+    assert.equal((await visitorWorker.fetch(new Request(`${base}/robots.txt`), {}, {})).status, 301, `${base}：沒有 ENVIRONMENT=local 就不放行`);
+  }
+});
+
+test('只接受 https：兩個 Worker 處理請求的第一件事就是這項檢查；requireHttps 本身不讀標頭', () => {
+  for (const file of ['visitor/src/index.js', 'admin/src/index.js']) {
+    const code = noComments(source(file));
+    assert.match(code, /async fetch\(request, env, ctx\) \{\s*const insecure = requireHttps\(request, env\);\s*if \(insecure\) \{ return insecure; \}\s*try \{/, `${file}：fetch 的第一行`);
+    assert.equal(code.split('requireHttps(').length - 1, 1, `${file}：只在一個地方呼叫`);
+  }
+  const util = noComments(source('shared/util.js'));
+  const body = util.slice(util.indexOf('export function requireHttps('), util.indexOf('export function sameOrigin('));
+  assert.ok(body.length > 100 && body.includes("env.ENVIRONMENT === 'local'") && body.includes('LOOPBACK_HOSTS.includes(url.hostname)'));
+  assert.deepEqual([...new Set(body.match(/request\.\w+/g))].sort(), ['request.method', 'request.url'], 'requireHttps 只用請求的網址與方法：不讀標頭、不讀內容');
+  assert.deepEqual([...new Set(body.match(/env\.\w+/g))], ['env.ENVIRONMENT'], '設定裡只看 ENVIRONMENT');
+  assert.deepEqual(/const LOOPBACK_HOSTS = (\[[^\]]*\]);/.exec(util)[1], "['localhost', '127.0.0.1']");
 });
 
 test('沒有把金鑰檔或本機狀態放進版本控制', () => {

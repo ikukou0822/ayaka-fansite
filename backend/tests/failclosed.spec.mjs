@@ -1,6 +1,9 @@
 // 「設定不完整或驗證服務出錯時，預設拒絕」的測試：故意把服務設定壞，確認它什麼都不給。
 //
 //   node --test tests/failclosed.spec.mjs
+//
+// 這裡另外啟動的每一個 Worker 都帶著 LOCAL_ENV（本機預覽的設定）：沒有它，Worker 在這台電腦上不接受 http，
+// 請求走不到要測的那一段。「正式環境的設定在 http 上一律不受理」另外在 tests/https.spec.mjs 測。
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +13,7 @@ import path from 'node:path';
 
 import { seededStack, SAMPLE } from './helpers/seed.mjs';
 import { Client, field, visitorLogin, visitorForm, adminClient, adminCsrf } from './helpers/client.mjs';
-import { ROOT, ADMIN_EMAIL, ACCESS_AUD } from './helpers/stack.mjs';
+import { ROOT, ADMIN_EMAIL, ACCESS_AUD, LOCAL_ENV } from './helpers/stack.mjs';
 
 let env, stack, visitor, cookieHeader, photoUrl;
 
@@ -33,7 +36,7 @@ after(async () => {
 
 test('訪客端沒有設定金鑰（或金鑰太短）：整個服務不可用，有效的登入也拿不到任何內容', async () => {
   for (const vars of [{}, { PEPPER: 'short', SESSION_SECRET: 'short' }, { PEPPER: stack.secrets.PEPPER }, { SESSION_SECRET: stack.secrets.SESSION_SECRET }]) {
-    const url = await stack.launch('visitor', { vars });
+    const url = await stack.launch('visitor', { vars: { ...LOCAL_ENV, ...vars } });
     const client = new Client(url);
     const page = await client.get('/', { headers: { Cookie: cookieHeader }, cookies: false });
     assert.equal(page.status, 503, JSON.stringify(Object.keys(vars)));
@@ -51,7 +54,7 @@ test('訪客端沒有設定金鑰（或金鑰太短）：整個服務不可用�
 });
 
 test('訪客端與管理端的金鑰不一樣：不會把正確的密碼當成打錯，而是顯示「準備中」並記錄設定有問題', async () => {
-  const url = await stack.launch('visitor', { vars: { PEPPER: randomBytes(32).toString('hex'), SESSION_SECRET: stack.secrets.SESSION_SECRET } });
+  const url = await stack.launch('visitor', { vars: { ...LOCAL_ENV, PEPPER: randomBytes(32).toString('hex'), SESSION_SECRET: stack.secrets.SESSION_SECRET } });
   for (let i = 0; i < 7; i++) {                                   // 試 7 次：都不算進「打錯的次數」，不會變成被限速
     const res = await visitorLogin(new Client(url), env.password);
     assert.equal(res.status, 503, `第 ${i + 1} 次`);
@@ -68,7 +71,7 @@ test('資料庫壞掉（查不到登入狀態）：不給頁面內容、不給�
   const broken = path.join(stack.dir, 'state-without-database');
   await cp(stack.state, broken, { recursive: true });
   await rm(path.join(broken, 'v3', 'd1'), { recursive: true, force: true });
-  const url = await stack.launch('visitor', { vars: stack.secrets, state: broken });
+  const url = await stack.launch('visitor', { vars: { ...LOCAL_ENV, ...stack.secrets }, state: broken });
   const client = new Client(url);
 
   const page = await client.get('/', { headers: { Cookie: cookieHeader, Accept: 'text/html' }, cookies: false });
@@ -96,15 +99,16 @@ test('資料庫壞掉（查不到登入狀態）：不給頁面內容、不給�
 test('管理端的 Cloudflare Access 沒設定好：就算帶著簽章正確的憑證，也一律 403', async () => {
   const token = await stack.access.sign();
   assert.equal((await adminClient(stack, token).get('/')).status, 200, '對照組：設定正確的管理端接受這個憑證');
-  const { ENVIRONMENT, ...withoutLocalFlag } = stack.adminVars;
+  // 「不是本機測試，團隊網域卻不是 cloudflareaccess.com（本機用的模擬 Access 在正式環境不會被接受）」這一種情況移到
+  // tests/https.spec.mjs 的最後一個測試：沒有 ENVIRONMENT=local 的 Worker 在這台電腦上不接受 http，要用 https 才走得到身分驗證。
+  // tests/unit.spec.mjs 也直接對 requireAdmin 測了同一件事（團隊網域是 http://127.0.0.1:… 時不受理）
   const broken = {
     '沒有設定對象（AUD）': { ...stack.adminVars, POLICY_AUD: '' },
     '沒有設定站主的信箱': { ...stack.adminVars, ADMIN_EMAILS: '' },
     '信箱的格式不對': { ...stack.adminVars, ADMIN_EMAILS: 'owner' },
-    '不是本機測試，團隊網域卻不是 cloudflareaccess.com（本機用的模擬 Access 在正式環境不會被接受）': withoutLocalFlag,
     '取不到驗證用的公鑰': { ...stack.adminVars, TEAM_DOMAIN: 'http://127.0.0.1:9' },
     '團隊網域指向別人的網站': { ...stack.adminVars, TEAM_DOMAIN: 'https://attacker.example' },
-    '完全沒設定（設定檔裡的預留值）': {},
+    '完全沒設定（設定檔裡的預留值）': { ...LOCAL_ENV },
   };
   for (const [name, vars] of Object.entries(broken)) {
     const url = await stack.launch('admin', { vars });
@@ -156,7 +160,7 @@ test('Access 直接掛在 Worker 上時（身分在 ctx.access）：對象或信
 });
 
 test('回覆的每日總量上限：所有登入合計到達上限後，誰都不能再送（合言葉外流時收件匣不會被灌爆）', async () => {
-  const url = await stack.launch('visitor', { vars: { ...stack.secrets, REPLY_DAILY_CAP: '3' } });   // 這個測試用的訪客端：一天最多 3 則
+  const url = await stack.launch('visitor', { vars: { ...LOCAL_ENV, ...stack.secrets, REPLY_DAILY_CAP: '3' } });   // 這個測試用的訪客端：一天最多 3 則
   const login = async () => { const c = new Client(url); assert.equal((await visitorLogin(c, env.password)).status, 303); return c; };
   const send = async (client, body) => { const form = await visitorForm(client); return client.post('/reply', { csrf: form.csrf, nonce: form.nonce, body }); };
   const day = 86400, left = day - (Math.floor(Date.now() / 1000) % day);

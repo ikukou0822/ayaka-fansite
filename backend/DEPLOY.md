@@ -450,3 +450,39 @@ git status --short --branch
 兩個 `wrangler.jsonc` 裡填的 `database_id` 是還沒提交的修改，切換時 git 會保留。它如果說這兩個檔案會被覆蓋而不肯切換，先把 `database_id` 記下來，在 `backend/` 裡用 `git checkout -- visitor/wrangler.jsonc admin/wrangler.jsonc` 還原，切換之後再填回去。
 
 接著重新執行[階段 3](#階段-3部署兩個服務)的兩個 `deploy` 指令；金鑰、資料庫與照片都不受影響。資料表結構有新增（`migrations/` 多了檔案）時，先執行階段 2 的 `d1 migrations apply`。**重新部署之後，B 區要用新的 commit 重做一次。**
+
+### 2026-12-09 的更新：只接受 https
+
+這一次只在程式裡加了一項檢查（README 的「[2026-12-09：只接受 https](README.md#2026-12-09只接受-https)」）。資料表結構、金鑰、兩個 `wrangler.jsonc`、Cloudflare 後台的設定都不用動。
+
+照上面的步驟停在新的 commit 之後，先確認要部署的程式和已經部署的那一版（`2e02a12`）差在哪裡：
+
+```bash
+BASE=2e02a129d6fe2857527c8112c16bebf79504fa62
+git --no-pager diff --stat "$BASE" HEAD -- backend/visitor backend/admin backend/shared backend/migrations backend/styles backend/package.json backend/package-lock.json
+```
+
+應該只列出四個檔案：`backend/admin/src/index.js` 與 `backend/visitor/src/index.js`（各多一個呼叫）、`backend/shared/util.js`（那項檢查）、`backend/package.json`（多一個測試指令）。列出其他檔案的話，🛑 先停下來確認。
+
+接著在 `backend/` 裡安裝並跑單元測試：
+
+```bash
+npm ci --ignore-scripts
+npm run test:unit
+```
+
+全部通過之後，重新執行[階段 3](#階段-3部署兩個服務)的兩個 `deploy` 指令。部署完，照這個順序確認（三個變數的設定見[階段 8](#階段-8b-區驗收)）：
+
+1. https 照常：階段 8 開頭那一行 `node -e …` 仍然印出 `HTTP 200`。
+2. http 被轉到 https。下面這一行應該印出 `HTTP 301`，後面接著 `https://` 開頭的同一個網址：
+
+   ```bash
+   node -e 'fetch(process.argv[1].replace("https:", "http:") + "/", { redirect: "manual" }).then((r) => console.log("HTTP " + r.status + " " + (r.headers.get("location") || "")))' "$VISITOR"
+   ```
+
+3. 用瀏覽器打開訪客端與管理端各一次：訪客端是登入頁，管理端照常要先通過 Access 與第二因子。
+4. 階段 8 的三個部分全部重做。
+
+- 第 1 步不是 `HTTP 200`、或第 3 步打不開：🛑 新的版本有問題，不要繼續驗收。可以退回上一個版本：`npx wrangler rollback -c visitor/wrangler.jsonc`（管理端是 `-c admin/wrangler.jsonc`）。這個指令還沒有在站主的帳號上用過；執行時先看它列出要退回的版本是不是原本那一版，再確認。
+- 第 2 步印出 `HTTP 200`：新的程式沒有生效，或正式環境的行為和本機的執行引擎不同（README 的「這些測試證明不了的」）。https 不受影響；🛑 先停下來，把輸出交給複核。
+- 官方文件沒有寫重新部署會不會保留掛在 Worker 上的 Access。階段 8 的第 1 部分會檢查「擋下請求的是 Cloudflare Access，而且是預期的團隊網域」；就算 Access 沒有保留下來，管理端的程式自己也會拒絕每一個請求（`403`），不會變成沒有保護。
