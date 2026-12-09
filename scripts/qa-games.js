@@ -972,6 +972,128 @@ async function runAxe(page, name) {
     }
     });
 
+    // ---------- 12c. 照片載入很慢：兩張不同的牌要等照片出現才開始算停留時間 ----------
+    await section('12c. 照片載入很慢：兩張不同的牌要等照片出現才開始算停留時間', async () => {
+      // 2026-12-09：連線慢時，翻開的牌一開始是空白的。原本第二張一翻開就開始倒數，照片還沒出現牌就翻回去、回合也算了。
+      // 這裡讓每張照片晚 SLOW 毫秒才回應（全新的分頁，沒有快取），開局立刻翻兩張不同的牌。
+      const SLOW = 4000;
+      const WAIT_MAX = Number((/PHOTO_WAIT_MAX_MS\s*=\s*(\d+)/.exec(fs.readFileSync(path.join(__dirname, '..', 'game-memory.js'), 'utf8')) || [])[1]);
+      ok('slow photos: game-memory.js defines an upper limit for waiting on photos', WAIT_MAX >= 3000 && WAIT_MAX <= 30000, String(WAIT_MAX));
+      const openSlow = async (handler) => {
+        const made = await newPage(browser, { width: 375 });
+        await made.page.route(/photos\/ayaka-\d\d/, handler);
+        await made.page.goto(gamesUrl, { waitUntil: 'domcontentloaded' });
+        await made.page.waitForFunction((n) => document.querySelectorAll('.memory-card').length === n, CARDS);
+        return made;
+      };
+      const delayed = (ms) => async (route) => { await new Promise((r) => setTimeout(r, ms)); await route.continue().catch(() => {}); };
+      const pair = (page, a, b) => page.evaluate(([x, y]) => {
+        const cs = Array.from(document.querySelectorAll('.memory-card'));
+        const loaded = (c) => { const i = c.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; };
+        return { up: [cs[x], cs[y]].map((c) => c.classList.contains('is-up')), loaded: [cs[x], cs[y]].map(loaded), failed: [cs[x], cs[y]].map((c) => !!c.querySelector('.memory-card__face.is-failed')) };
+      }, [a, b]);
+      // 在頁面裡記下「兩張都翻開而且照片都出現」到「翻回去」之間有多久
+      const watchPair = (page, a, b) => page.evaluate(([x, y]) => {
+        const cs = Array.from(document.querySelectorAll('.memory-card'));
+        const loaded = (c) => { const i = c.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; };
+        window.__slow = { shownAt: null, backAt: null };
+        const tick = () => {
+          const up = cs[x].classList.contains('is-up') && cs[y].classList.contains('is-up');
+          if (up && window.__slow.shownAt === null && loaded(cs[x]) && loaded(cs[y])) { window.__slow.shownAt = performance.now(); }
+          if (!up && window.__slow.backAt === null) { window.__slow.backAt = performance.now(); return; }
+          window.setTimeout(tick, 20);
+        };
+        tick();
+      }, [a, b]);
+      const waitPairBack = (page, a, b, timeout) => page.waitForFunction(([x, y]) => { const cs = document.querySelectorAll('.memory-card'); return !cs[x].classList.contains('is-up') && !cs[y].classList.contains('is-up'); }, [a, b], { timeout }).then(() => true).catch(() => false);
+
+      // (a) 照片很慢：超過原本的停留時間之後牌還翻開著；照片出現後才倒數；等待期間翻第三張沒有作用
+      {
+        const { context, page } = await openSlow(delayed(SLOW));
+        const { a, b } = await makeMismatch(page);
+        await watchPair(page, a, b);
+        const turns = (await statusState(page)).turns;
+        await page.waitForTimeout(MISMATCH_MS + 400);
+        const mid = await pair(page, a, b);
+        ok('slow photos: after the normal pause the two different cards are still face up while their photos have not arrived', mid.up[0] && mid.up[1] && !mid.loaded[0] && !mid.loaded[1], JSON.stringify(mid));
+        const third = (await cardsState(page)).findIndex((c, i) => i !== a && i !== b && !c.up && !c.matched);
+        await page.locator('.memory-card').nth(third).click();
+        const afterThird = await cardsState(page);
+        ok('slow photos: a third card clicked while waiting is ignored (still face down, turns unchanged)', !afterThird[third].up && (await statusState(page)).turns === turns, JSON.stringify({ third, up: afterThird[third].up }));
+        const back = await waitPairBack(page, a, b, SLOW + MISMATCH_MS + 8000);
+        await page.waitForTimeout(150);   // 讓頁面裡的紀錄跑完最後一輪（它每 20ms 看一次）
+        const timing = await page.evaluate(() => window.__slow);
+        const visible = timing.shownAt !== null && timing.backAt !== null ? Math.round(timing.backAt - timing.shownAt) : null;
+        ok(`slow photos: once both photos are visible the cards stay up for the normal pause (${MISMATCH_MS}ms) and then turn back`, back && visible !== null && visible >= MISMATCH_MS - 200 && visible <= MISMATCH_MS + 1500, JSON.stringify({ back, visibleMs: visible }));
+        ok('slow photos: the turn is counted once and no error notice appears', (await statusState(page)).turns === turns && !(await statusState(page)).errorShown, JSON.stringify(await statusState(page)));
+        report.info['slow photos'] = { delayMs: SLOW, visibleMs: visible };
+        ok('slow photos: no console errors', page.__errors.length === 0, page.__errors.join(' | '));
+        await context.close();
+      }
+
+      // (b) 等待期間按「再玩一次」：新的一局不受上一局的等待影響
+      {
+        const { context, page } = await openSlow(delayed(SLOW));
+        await makeMismatch(page);
+        await page.click('#memory-restart');
+        const fresh = await cardsState(page);
+        ok('slow photos: restarting while waiting starts a clean game (all cards down, turns 0)', fresh.every((c) => !c.up && !c.matched) && (await statusState(page)).turns === '0', JSON.stringify(await statusState(page)));
+        await page.waitForTimeout(SLOW + MISMATCH_MS + 800);   // 上一局的照片這時都到了、原本的倒數也該結束了
+        const later = await cardsState(page);
+        ok('slow photos: nothing left over from the previous game flips or counts anything later', later.every((c) => !c.up && !c.matched) && (await statusState(page)).turns === '0', JSON.stringify(await statusState(page)));
+        await page.locator('.memory-card').nth(0).click();
+        ok('slow photos: the new game accepts a flip', (await cardsState(page))[0].up === true);
+        ok('slow photos: no console errors after restarting', page.__errors.length === 0, page.__errors.join(' | '));
+        await context.close();
+      }
+
+      // (c) 等待期間切換語言：只換文字，兩張牌照樣等照片出現再翻回
+      {
+        const { context, page } = await openSlow(delayed(SLOW));
+        const { a, b } = await makeMismatch(page);
+        const turns = (await statusState(page)).turns;
+        await switchLang(page, 'zh');
+        const mid = await pair(page, a, b);
+        const labels = (await cardsState(page)).map((c) => c.label);
+        ok('slow photos: switching language while waiting keeps the two cards up and relabels them', mid.up[0] && mid.up[1] && labels[a].indexOf('第') === 0 && (await statusState(page)).turns === turns, JSON.stringify({ mid, label: labels[a] }));
+        const back = await waitPairBack(page, a, b, SLOW + MISMATCH_MS + 8000);
+        ok('slow photos: after the language switch the cards still turn back once the photos have been shown', back && (await statusState(page)).turns === turns && (await statusState(page)).lang === 'zh-Hant');
+        await context.close();
+      }
+
+      // (d) 等待期間照片載入失敗：不會卡住——牌面改顯示說明文字、出現提示，停留之後翻回；重試仍然可用
+      {
+        const FAIL_AFTER = 2500;
+        const { context, page } = await openSlow(async (route) => { await new Promise((r) => setTimeout(r, FAIL_AFTER)); await route.abort().catch(() => {}); });
+        const { a, b } = await makeMismatch(page);
+        const turns = (await statusState(page)).turns;
+        const shown = await page.waitForFunction(() => !document.querySelector('#memory-error').hidden, null, { timeout: FAIL_AFTER + 6000 }).then(() => true).catch(() => false);
+        const mid = await pair(page, a, b);
+        ok('slow photos: when the photos fail while waiting, the notice appears and the open cards show their captions', shown && mid.failed[0] && mid.failed[1], JSON.stringify(mid));
+        const back = await waitPairBack(page, a, b, MISMATCH_MS + 6000);
+        ok('slow photos: after a failure the cards still turn back and the game goes on', back && (await statusState(page)).turns === turns);
+        await page.unroute(/photos\/ayaka-\d\d/);
+        await page.click('#memory-retry');
+        const healed = await page.waitForFunction(() => document.querySelector('#memory-error').hidden, null, { timeout: 8000 }).then(() => true).catch(() => false);
+        ok('slow photos: the retry button still reloads the failed photos', healed);
+        await context.close();
+      }
+
+      // (e) 連線卡住（照片永遠不回應）：等到上限之後照樣翻回，遊戲不會停在那裡
+      if (WAIT_MAX >= 3000 && WAIT_MAX <= 30000) {
+        const { context, page } = await openSlow(async () => { /* 不回應 */ });
+        const { a, b } = await makeMismatch(page);
+        const started = Date.now();
+        const back = await waitPairBack(page, a, b, WAIT_MAX + MISMATCH_MS + 8000);
+        const took = Date.now() - started;
+        ok(`slow photos: if the photos never arrive, the cards turn back after the upper limit (${WAIT_MAX}ms) plus the normal pause`, back && took >= WAIT_MAX + MISMATCH_MS - 600 && took <= WAIT_MAX + MISMATCH_MS + 5000, String(took));
+        const next = (await cardsState(page)).findIndex((c) => !c.up && !c.matched);
+        await page.locator('.memory-card').nth(next).click();
+        ok('slow photos: the game accepts the next flip after the upper limit', (await cardsState(page))[next].up === true);
+        await context.close();
+      }
+    });
+
     // ---------- 13. 停用 JavaScript、data.js 壞掉 ----------
     await section('13. 停用 JavaScript、data.js 壞掉', async () => {
     {

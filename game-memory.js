@@ -17,6 +17,9 @@
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var PHOTO_RE = /^photos\/ayaka-\d{2}\.jpg$/;   // 只接受活動照片（不用視訊回憶 call-*）
   var BLOOM_COLORS = 6;               // 進度花的顏色數（games.css 的 --g-bloom-1～6）；組數超過時從第一個顏色再循環
+  // 連線很慢時，等翻開的照片出現的上限（毫秒）。平常用不到：照片一載入（或確定失敗）就往下走；
+  // 只有連線卡住、遲遲沒有結果時才靠它，讓遊戲不會一直停在那裡
+  var PHOTO_WAIT_MAX_MS = 10000;
   // 牌的顯示寬度（和 games.css 的欄數一致）：1000px 以上六欄（最寬約 160px），600px 以上四欄（最寬約 155px），手機三欄（最寬約 140px）
   var SIZES = '(min-width: 1000px) 160px, (min-width: 600px) min(22vw, 155px), min(30vw, 140px)';
 
@@ -80,6 +83,8 @@
     var blooms = [];
     var mismatchTimer = null;
     var doneTimer = null;
+    var photoWaitTimer = null;   // 等翻開的照片出現（上限 PHOTO_WAIT_MAX_MS）
+    var photoWaitId = 0;         // 每開始一次等待就加一；重新開始時也加一，舊的等待自動作廢
     var FLIP_MS = flipMs();
 
     function reducedMotion() {
@@ -91,6 +96,8 @@
     function clearTimers() {
       if (mismatchTimer !== null) { window.clearTimeout(mismatchTimer); mismatchTimer = null; }
       if (doneTimer !== null) { window.clearTimeout(doneTimer); doneTimer = null; }
+      if (photoWaitTimer !== null) { window.clearTimeout(photoWaitTimer); photoWaitTimer = null; }
+      photoWaitId += 1;
       cards.forEach(function (card) {
         if (card.hideTimer !== null) { window.clearTimeout(card.hideTimer); card.hideTimer = null; }
       });
@@ -135,6 +142,36 @@
       // 重試時先維持「失敗」：等新的圖片真的載入（load）才解除，說明與按鈕在那之前都留著
       if (!retrying) { card.failed = false; }
       img.setAttribute('src', photo.src);     // 最後才設定：這時 <source> 已經在 <picture> 裡
+    }
+    /** 這張牌的照片有結果了嗎：已經載入完成，或確定載入失敗（失敗時牌面會改顯示照片的說明文字） */
+    function photoSettled(card) {
+      return card.failed || !!(card.img && card.img.complete && card.img.naturalWidth > 0);
+    }
+    /** 等 indices 這幾張牌的照片都有結果之後呼叫 done（已經都有結果就立刻呼叫）。
+        連線慢的時候，翻開的牌一開始是空白的；兩張不同的牌要等照片真的出現才開始算停留時間，
+        否則玩家還沒看到照片，牌就翻回去、回合也算進去了。
+        等待有上限：連線卡住、一直沒有結果時照樣往下走。重新開始（clearTimers）會讓進行中的等待作廢。 */
+    function whenPhotosSettled(indices, done) {
+      var id = (photoWaitId += 1);
+      var finished = false;
+      function finish() {
+        if (finished || id !== photoWaitId) { return; }
+        finished = true;
+        if (photoWaitTimer !== null) { window.clearTimeout(photoWaitTimer); photoWaitTimer = null; }
+        done();
+      }
+      function check() {
+        if (indices.every(function (i) { return photoSettled(cards[i]); })) { finish(); }
+      }
+      var waiting = indices.filter(function (i) { return !photoSettled(cards[i]); });
+      if (!waiting.length) { finish(); return; }
+      // 這兩個事件排在 buildPicture() 掛的處理之後才執行，所以 check() 看到的 failed 已經是最新的
+      waiting.forEach(function (i) {
+        cards[i].img.addEventListener('load', check);
+        cards[i].img.addEventListener('error', check);
+      });
+      if (photoWaitTimer !== null) { window.clearTimeout(photoWaitTimer); }
+      photoWaitTimer = window.setTimeout(function () { photoWaitTimer = null; finish(); }, PHOTO_WAIT_MAX_MS);
     }
     /** 載入失敗的記號只放在翻開的牌上：背面朝上時，DOM 裡看不出哪兩張是同一張（失敗的）照片 */
     function syncFailed(card) {
@@ -263,14 +300,17 @@
         return;
       }
 
-      // 不同的兩張：停留一下（減少動態效果時也一樣停留），再翻回去
+      // 不同的兩張：停留一下（減少動態效果時也一樣停留），再翻回去。
+      // 停留時間從兩張照片都出現（或確定載入失敗）之後才開始算——連線慢時，照片還沒出現就不倒數
       renderStatus();
       say(function () { return ctx.fill(ctx.ui('memorySayMiss'), { caption: caption(index) }); });
-      mismatchTimer = window.setTimeout(function () {
-        mismatchTimer = null;
-        var back = Core.resolveMismatch(game);
-        if (back.type === 'hidden') { back.indices.forEach(hideFace); }
-      }, mismatchMs);
+      whenPhotosSettled(result.indices, function () {
+        mismatchTimer = window.setTimeout(function () {
+          mismatchTimer = null;
+          var back = Core.resolveMismatch(game);
+          if (back.type === 'hidden') { back.indices.forEach(hideFace); }
+        }, mismatchMs);
+      });
     }
 
     /* ---------- 開始新的一局：清掉計時器、重新洗牌、重畫所有的牌 ---------- */
