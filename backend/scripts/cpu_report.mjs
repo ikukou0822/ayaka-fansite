@@ -8,35 +8,45 @@
 //   --expect visitor｜admin   驗收時請加：要求那個 Worker 的每一種主要操作（MAIN_OPERATIONS）都至少有一筆有效的量測，
 //                             有哪一種還沒量到，結果就是「無法判定」。不加的話，報告只涵蓋「這一次剛好量到的請求」
 //   --limit <毫秒>            上限，預設 10（免費方案）
-//   --records <檔名>          另外把「去識別的逐筆紀錄」寫成檔案（一行一筆 JSON）：第幾筆、操作名稱、CPU 毫秒、
+//   --records <檔名>          另外把逐筆紀錄寫成檔案（一行一筆 JSON）：第幾筆、操作名稱、CPU 毫秒、
 //                             經過的毫秒（只供對照，見下面的注意）、結束狀態、回應的狀態碼、時間。
-//                             沒有網址、參數、編號、標頭、記錄內容。
-//                             檔案已經存在時不會覆蓋（直接結束，不開始量）。請放在 repo 以外，例如家目錄。
+//                             只有這幾欄；但操作名稱裡的路徑是照原樣留下的，不保證不含可以辨識的內容（見下面的注意）。
+//                             檔案已經存在時不會覆蓋（直接結束，不開始量）。
+//                             只留在這台電腦、放在 repo 以外（例如家目錄）；真的量到的紀錄不要提交。
 //   之後可以把這個檔案當成輸入重算：node scripts/cpu_report.mjs <檔名> --expect visitor
 //
 // 為什麼要看：Workers 免費方案每一次請求的 CPU 時間上限是 10 ms，超過的請求會直接失敗。
 // 本機測不出正式環境的數字，所以正式照片匯入之前要在正式環境量一次（見 ACCEPTANCE.md）。
 //
 // 注意：
-// - 這個腳本只印「方法＋路徑（編號換成 :id）」與統計數字，不印網址參數、標頭或記錄內容。
-//   請直接用管線接過來，不要把 wrangler tail 的原始輸出存成檔案放進 repo。
+// - 這個腳本印的是「方法＋路徑」與統計數字：從網址只取路徑的部分（不取主機名稱與參數），不印標頭或記錄內容。
+//   路徑裡 32 個小寫十六進位字的編號會換成 :id，其餘的路徑照原樣印出來：別人亂試的網址、別種寫法的編號，
+//   都會原樣出現在報告與逐筆紀錄裡。所以這兩樣都不能當成「已經去識別」的資料，貼給別人之前請先看過。
+//   拿別的來源、或手動改過的紀錄檔重算時，操作名稱是照抄的（不會再整理一次），更不保證。
+//   請直接用管線接過來，不要把 wrangler tail 的原始輸出存成檔案放進 repo；逐筆紀錄也只留在本機、repo 以外。
 // - wrangler tail 會把網址裡的照片編號顯示成 REDACTED。/photo/REDACTED/thumb 與 /photo/REDACTED/full
 //   算成照片的兩種操作（和 32 個字的編號同一列）；其他帶 REDACTED 的路徑不會被當成照片。
 // - 每一筆請求的 CPU 時間讀的是 cpuTime 欄位（毫秒），只接受有限、不是負數的數值。
 //   沒有這個欄位、或值不是這樣的數字（null、字串、負數、無限大…）的那一筆，算「缺少有效的 CPU 數值」。
-//   不會拿 wallTime（從開始到結束經過的時間，包含等待資料庫與網路）來代替：那不是 CPU 時間。
-//   統計與判定完全不看 wallTime。唯一讀它的地方是 --records 的逐筆紀錄：照抄一欄，讓人對照
-//   「這一筆用了多少 CPU、前後經過多久」（差距是沒有在用 CPU 的時間，例如等資料庫與網路；那不算 CPU 時間）。
+//   不會拿 wallTime（從開始到結束經過的時間）來代替：那不是 CPU 時間。
+//   統計與判定完全不看 wallTime。唯一讀它的地方是 --records 的逐筆紀錄：照抄一欄，只供對照。
+//   wallTime − cpuTime 不能直接當成「等資料庫的時間」：裡面還有等其他服務與網路、回應送出之後才做完的背景工作等等。
 // - 只要有任何一筆收到的請求缺少有效的 CPU 數值，整份報告就是「無法判定」，不是通過：
 //   缺的那一筆可能剛好超過上限，其他筆的數字不能替它擔保。這時請重新量一次，或改看 Cloudflare 後台該 Worker
 //   的 Metrics 分頁裡的 CPU Time。
 // - 有請求達到或超過上限、或被平台以「超過 CPU 上限」中止時，結果一律是沒通過（不管有沒有缺資料）。
 // - 結果只代表量測當下那幾次請求。「開專區頁面」要在已經登入的狀態下量（沒登入時同一個網址只是登入表單，
 //   這個腳本從紀錄裡分不出來）。
+// - 拿 --records 的紀錄檔重算時，只認得版本 1 的紀錄。自稱是逐筆紀錄（有 record 欄位；或是有 operation 而沒有 event）
+//   卻不是版本 1 的資料，內容不採用，也不會被當成雜訊略過：只要有一筆，結果就不會是通過（無法判定；它的結束狀態是
+//   exceededCpu 時是沒通過）。再用 --records 另存時，這種資料會留下一筆「不支援」的記號，之後重算仍然不會是通過。
+//   工具看不出來的：整行被刪掉、或壞到讀不出來的紀錄；既沒有 record 也沒有 operation 的其他資料，照舊當成
+//   「不是請求的事件」，不列入。紀錄檔請原樣保存。
 //
 // 結束代碼：0 = 每一筆都有數值而且都在上限以內（加了 --expect 時：而且每一種主要操作都量到了）；
 //           1 = 有請求達到或超過上限，或被平台以「超過 CPU 上限」中止；
-//           2 = 無法判定（沒有收到請求、有請求缺少有效的 CPU 數值，或加了 --expect 而有主要操作還沒量到）；
+//           2 = 無法判定（沒有收到請求、有請求缺少有效的 CPU 數值、加了 --expect 而有主要操作還沒量到，
+//               或輸入裡有不支援的逐筆紀錄）；
 //           64 = 參數不對。
 
 import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
@@ -76,7 +86,24 @@ export const OTHER_EVENT = '（不是 HTTP 請求的事件）';
 export const RECORD_VERSION = 1;
 /** 讀回來的紀錄裡，操作名稱不是合理的文字時歸在這裡（照樣算一筆） */
 export const UNREADABLE_RECORD = '（紀錄裡的操作名稱讀不出來）';
-const isRecord = (event) => !!event && typeof event === 'object' && event.record === RECORD_VERSION;
+/**
+ * 自稱是逐筆紀錄、卻不是這支腳本支援的格式的資料歸在這裡。
+ * 這種資料的內容不採用（看不懂的格式不能照自己的意思讀），但也不可以當成雜訊略過：只要有一筆，整份報告就不會是通過。
+ */
+export const UNSUPPORTED_RECORD = '（不支援的逐筆紀錄）';
+
+/**
+ * 這筆資料是不是「自稱是逐筆紀錄」：
+ * - 有 record 欄位（不管值是什麼）；或
+ * - 沒有 record、但有 operation 而且沒有 event。wrangler tail 的事件有 event、沒有 operation（看過的輸出與文件都是這樣）；
+ *   這支腳本寫出來的紀錄則相反，所以長這樣的是標記被拿掉的紀錄。
+ */
+const claimsRecord = (event) => !!event && typeof event === 'object'
+  && (Object.hasOwn(event, 'record') || (Object.hasOwn(event, 'operation') && !Object.hasOwn(event, 'event')));
+/** 支援的逐筆紀錄：標記剛好是支援的版本（數字 1；字串 "1"、別的數字、null、true…都不算），而且不是下面那種記號 */
+const isRecord = (event) => claimsRecord(event) && event.record === RECORD_VERSION && event.operation !== UNSUPPORTED_RECORD;
+/** 自稱是逐筆紀錄、但版本不支援或標記不對；或是先前另存時留下的「不支援」記號 */
+export const isUnsupportedRecord = (event) => claimsRecord(event) && !isRecord(event);
 
 /**
  * 之前用 --records 存下來的紀錄：操作名稱已經整理過，照用。
@@ -118,6 +145,7 @@ const REDACTED_PHOTO = /^\/photo\/REDACTED\/(thumb|full)$/;
  * 路徑裡原本就寫著的冒號先換成 %3A，所以有人直接要 /photo/:id/thumb 這種網址時，不會被當成照片的操作。
  */
 export function operationOf(event) {
+  if (isUnsupportedRecord(event)) { return UNSUPPORTED_RECORD; }
   if (isRecord(event)) { return recordOperation(event.operation); }
   const request = event && event.event && event.event.request;
   if (!request || typeof request !== 'object') { return null; }
@@ -142,12 +170,14 @@ export function validLimit(value) {
 /**
  * 依操作分組統計。
  * options.limitMs：上限（毫秒）；options.expect：一定要量到的操作名稱（陣列，例如 MAIN_OPERATIONS.visitor）
- * 回傳 { rows, verdict, total, measured, missing, uncovered }：
+ * 回傳 { rows, verdict, total, measured, missing, uncovered, unsupported }：
  * - rows：[{ operation, count（收到的請求數）, measured（有有效 CPU 數值的筆數）, missing（缺的筆數）,
  *           min, median, max（只用有效的數值算；一筆都沒有就是 null）, outcomes, over, expected, status }]
  *   status：'fail'（達到或超過上限，或有 exceededCpu）→ 'unknown'（有缺值；或是一定要量到的操作卻一筆有效的都沒有）→ 'pass'
  * - uncovered：一定要量到、卻一筆有效量測都沒有的操作
- * - verdict：有任何一列 fail → 'fail'；否則沒有收到請求、有任何一筆缺值、或有還沒量到的操作 → 'unknown'；否則 'pass'
+ * - unsupported：自稱是逐筆紀錄、卻不是支援的格式的資料有幾筆。它們另外列成一列（UNSUPPORTED_RECORD），
+ *   不算進 total／measured／missing（內容沒有採用），但只要有一筆，verdict 就不會是 'pass'
+ * - verdict：有任何一列 fail → 'fail'；否則沒有收到請求、有任何一筆缺值、有還沒量到的操作、或有不支援的紀錄 → 'unknown'；否則 'pass'
  */
 export function summarize(events, { limitMs = 10, expect = [] } = {}) {
   if (!validLimit(limitMs)) { throw new RangeError('limitMs must be a finite number greater than 0'); }
@@ -159,6 +189,14 @@ export function summarize(events, { limitMs = 10, expect = [] } = {}) {
   for (const event of events) {
     const outcome = outcomeOf(event);
     let operation = operationOf(event);
+    if (operation === UNSUPPORTED_RECORD) {
+      // 不支援的逐筆紀錄：算一筆、不略過，但內容不採用（不讀它的 CPU 數值，所以這一列永遠沒有有效的量測）。
+      // 唯一沿用的是原本就有的規則：結束狀態是 exceededCpu 的，不管是什麼資料都算沒通過
+      const group = groupOf(UNSUPPORTED_RECORD);
+      group.count += 1;
+      if (outcome === 'exceededCpu') { group.outcomes.exceededCpu = (group.outcomes.exceededCpu || 0) + 1; }
+      continue;
+    }
     if (!operation) {
       // 不是 HTTP 請求的事件不列入；但被平台以「超過 CPU 上限」中止的，不管是什麼事件都要算
       if (outcome !== 'exceededCpu') { continue; }
@@ -183,41 +221,55 @@ export function summarize(events, { limitMs = 10, expect = [] } = {}) {
       status: over ? 'fail' : (missing > 0 || (expected && sorted.length === 0) ? 'unknown' : 'pass'),
     };
   });
-  const total = rows.reduce((sum, row) => sum + row.count, 0);
-  const measured = rows.reduce((sum, row) => sum + row.measured, 0);
+  // 不支援的逐筆紀錄另外算：不列入「收到的請求」，但有它在就不會是通過
+  const readable = rows.filter((row) => row.operation !== UNSUPPORTED_RECORD);
+  const unsupported = rows.filter((row) => row.operation === UNSUPPORTED_RECORD).reduce((sum, row) => sum + row.count, 0);
+  const total = readable.reduce((sum, row) => sum + row.count, 0);
+  const measured = readable.reduce((sum, row) => sum + row.measured, 0);
   const missing = total - measured;
   const uncovered = rows.filter((row) => row.expected && row.measured === 0).map((row) => row.operation);
-  const verdict = rows.some((row) => row.status === 'fail') ? 'fail' : (total === 0 || missing > 0 || uncovered.length > 0 ? 'unknown' : 'pass');
-  return { rows, verdict, total, measured, missing, uncovered };
+  const verdict = rows.some((row) => row.status === 'fail') ? 'fail'
+    : (total === 0 || missing > 0 || uncovered.length > 0 || unsupported > 0 ? 'unknown' : 'pass');
+  return { rows, verdict, total, measured, missing, uncovered, unsupported };
 }
 
 /**
- * 去識別的逐筆紀錄：每一筆列入統計的請求一筆，照收到的順序。
- * 欄位：record（版本）、seq（第幾筆）、operation（和報告上同一個名稱：方法＋路徑，編號已經換成 :id）、
- * cpuTime（CPU 毫秒）、wallTime（從開始到結束經過的毫秒，包含等待資料庫與網路；只供對照，統計與判定不看它）、
- * outcome（結束狀態）、status（回應的狀態碼）、eventTimestamp（時間，毫秒）。數值不合格或沒有的欄位寫成 null。
- * 不含：網址、網址參數、照片或回覆的編號、標頭與 cookie、記錄內容、Worker 的名稱。
+ * 逐筆紀錄：每一筆列入統計的請求一筆，照收到的順序。這是精簡過的資料，不是保證去識別的資料。
+ * 只有八個欄位：record（版本）、seq（第幾筆）、operation（和報告上同一個名稱：方法＋路徑）、
+ * cpuTime（CPU 毫秒）、wallTime（從開始到結束經過的毫秒；只供對照，統計與判定不看它，
+ * 也不能把 wallTime − cpuTime 直接當成等資料庫的時間）、outcome（結束狀態）、status（回應的狀態碼）、
+ * eventTimestamp（時間，毫秒）。數值不合格或沒有的欄位寫成 null。
+ * 從 wrangler tail 的事件整理時：網址只取路徑的部分（不取主機名稱與參數），不抄標頭與 cookie、記錄內容、Worker 的名稱；
+ * 路徑裡 32 個小寫十六進位字的編號換成 :id，其餘的路徑照原樣留下（可能含有可以辨識的內容）。
+ * 從紀錄檔讀回來的資料：operation 是照抄的，不會再整理一次。
  * 列入與不列入的規則和 summarize 一樣，所以拿這些紀錄再算一次，結果和原本的相同。
+ * 不支援的逐筆紀錄不抄內容，只留一筆記號（operation 是 UNSUPPORTED_RECORD）：另存之後再重算，仍然不會是通過。
  */
 export function toRecords(events) {
   const records = [];
+  // 每一筆都是同樣的八個欄位；數值不合格或沒有的寫成 null
+  const add = (operation, outcome, event, status) => records.push({
+    record: RECORD_VERSION, seq: records.length + 1, operation,
+    cpuTime: validCpu(event.cpuTime) ? event.cpuTime : null,
+    wallTime: validCpu(event.wallTime) ? event.wallTime : null,
+    outcome,
+    status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+    eventTimestamp: validCpu(event.eventTimestamp) ? event.eventTimestamp : null,
+  });
   for (const event of events) {
     const outcome = outcomeOf(event);
     let operation = operationOf(event);
+    if (operation === UNSUPPORTED_RECORD) {
+      // 不抄內容，只留記號：數值全部是 null，結束狀態只分「被平台中止」與「不知道」
+      add(UNSUPPORTED_RECORD, outcome === 'exceededCpu' ? 'exceededCpu' : 'unknown', {}, null);
+      continue;
+    }
     if (!operation) {
       if (outcome !== 'exceededCpu') { continue; }
       operation = OTHER_EVENT;
     }
     const response = event && event.event && event.event.response;
-    const status = isRecord(event) ? event.status : (response && response.status);
-    records.push({
-      record: RECORD_VERSION, seq: records.length + 1, operation,
-      cpuTime: validCpu(event.cpuTime) ? event.cpuTime : null,
-      wallTime: validCpu(event.wallTime) ? event.wallTime : null,
-      outcome,
-      status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
-      eventTimestamp: validCpu(event.eventTimestamp) ? event.eventTimestamp : null,
-    });
+    add(operation, outcome, event, isRecord(event) ? event.status : (response && response.status));
   }
   return records;
 }
@@ -236,7 +288,7 @@ function displayWidth(text) {
   return width;
 }
 
-export function formatReport({ rows, verdict, total, measured, missing, uncovered = [] }, limitMs = 10, { expectLabel = '' } = {}) {
+export function formatReport({ rows, verdict, total, measured, missing, uncovered = [], unsupported = 0 }, limitMs = 10, { expectLabel = '' } = {}) {
   const lines = [];
   const pad = (value, width) => String(value) + ' '.repeat(Math.max(0, width - displayWidth(value)));
   const ms = (value) => (value === null ? '—' : String(value));
@@ -246,21 +298,29 @@ export function formatReport({ rows, verdict, total, measured, missing, uncovere
   for (const row of rows) {
     const outcomes = Object.entries(row.outcomes).map(([name, n]) => `${name}×${n}`).join(' ');
     const notes = [];
-    if (row.count === 0) { notes.push('還沒量到（這是一定要量的操作）'); }
+    if (row.operation === UNSUPPORTED_RECORD) { notes.push(`${row.count} 筆的格式不是這支工具支援的，內容沒有採用`); }
+    else if (row.count === 0) { notes.push('還沒量到（這是一定要量的操作）'); }
     else if (row.missing > 0) { notes.push(row.measured === 0 ? `${row.count} 筆都沒有有效的 CPU 數值` : `${row.missing} 筆沒有有效的 CPU 數值`); }
     if (outcomes) { notes.push(outcomes); }
     const verdictText = row.status === 'fail' && row.outcomes.exceededCpu ? '✖ 被平台以「超過 CPU 上限」中止' : mark[row.status];
     lines.push(`${pad(row.operation, width)}  ${pad(`${row.measured}／${row.count}`, 10)}  ${pad(`${ms(row.min)}／${ms(row.median)}／${ms(row.max)}`, 28)}  ${verdictText}　${notes.join('　')}`);
   }
   lines.push('');
-  const lacking = rows.filter((row) => row.missing > 0).map((row) => `${row.operation}（${row.measured}／${row.count}）`).join('、');
+  const lacking = rows.filter((row) => row.missing > 0 && row.operation !== UNSUPPORTED_RECORD).map((row) => `${row.operation}（${row.measured}／${row.count}）`).join('、');
   const notMeasured = uncovered.join('、');
+  const unsupportedText = `有 ${unsupported} 筆資料自稱是逐筆紀錄，但不是這支工具支援的格式（支援的版本：${RECORD_VERSION}）。它們的內容沒有採用，也不能當作不存在`;
   if (verdict === 'fail') {
     lines.push(`✖ 有操作的 CPU 時間達到或超過 ${limitMs} ms，或被平台以「超過 CPU 上限」中止。免費方案不夠用：需要減少那個操作的運算，或改用付費方案。`);
     if (missing > 0) { lines.push(`  另外有 ${missing} 筆請求沒有有效的 CPU 數值：${lacking}。`); }
     if (uncovered.length) { lines.push(`  另外，一定要量的操作裡還沒有有效量測的：${notMeasured}。`); }
+    if (unsupported > 0) { lines.push(`  另外，${unsupportedText}。`); }
   } else if (verdict === 'unknown') {
-    if (total === 0) {
+    if (unsupported > 0) {
+      lines.push(`？ 無法判定：${unsupportedText}，所以不能判定通過。請拿原本的紀錄檔、用寫出它的那一版工具重算，或重新量一次。`);
+      if (total === 0) { lines.push('  另外，沒有其他看得懂的請求紀錄。'); }
+      if (missing > 0) { lines.push(`  另外有 ${missing} 筆請求沒有有效的 CPU 數值：${lacking}。`); }
+      if (uncovered.length) { lines.push(`  另外，一定要量的操作裡還沒有有效量測的：${notMeasured}。`); }
+    } else if (total === 0) {
       lines.push('？ 無法判定：沒有收到任何請求的紀錄。');
     } else if (missing > 0) {
       lines.push(`？ 無法判定：收到 ${total} 筆請求，其中 ${missing} 筆沒有有效的 CPU 數值（cpuTime 欄位不存在，或不是有限、非負的數字）：${lacking}。`);
@@ -329,7 +389,9 @@ async function main() {
     try {
       // wx：檔案已經存在就失敗，不覆蓋
       writeFileSync(recordsFile, records.map((record) => JSON.stringify(record)).join('\n') + (records.length ? '\n' : ''), { flag: 'wx', mode: 0o600 });
-      console.log(`\n去識別的逐筆紀錄：${records.length} 筆，寫到 ${displayPath(recordsFile)}（沒有網址、參數、編號、標頭與記錄內容）。這個檔案不要放進 repo。`);
+      console.log(`\n逐筆紀錄：${records.length} 筆，寫到 ${displayPath(recordsFile)}。每一筆只有操作名稱（方法＋路徑）與幾個數值；路徑是照原樣留下的，不保證不含可以辨識的內容。只留在這台電腦、放在 repo 以外，不要提交。`);
+      const markers = records.filter((record) => record.operation === UNSUPPORTED_RECORD).length;
+      if (markers > 0) { console.log(`其中 ${markers} 筆是「不支援的逐筆紀錄」的記號：原本的內容沒有抄過來；之後拿這個檔案重算，一樣不會是通過。`); }
     } catch (err) {
       console.error(`\n逐筆紀錄沒有寫成功（${err && err.code ? err.code : '錯誤'}）：${displayPath(recordsFile)}。上面的報告不受影響，但這一次沒有留下逐筆紀錄。`);
     }

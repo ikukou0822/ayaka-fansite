@@ -20,7 +20,7 @@ import visitorWorker from '../visitor/src/index.js';
 import adminWorker from '../admin/src/index.js';
 import {
   parseEvents, operationOf, summarize, formatReport, validCpu, validLimit, UNREADABLE_URL, OTHER_EVENT, MAIN_OPERATIONS,
-  toRecords, outcomeOf, displayPath, RECORD_VERSION, UNREADABLE_RECORD,
+  toRecords, outcomeOf, displayPath, isUnsupportedRecord, RECORD_VERSION, UNREADABLE_RECORD, UNSUPPORTED_RECORD,
 } from '../scripts/cpu_report.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1273,7 +1273,7 @@ test('cpu_report：照 2026-12-10 正式環境那一次的形狀（照片編號�
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('cpu_report --records：逐筆紀錄是去識別的（沒有網址、參數、編號、標頭、記錄內容），每一筆列入統計的請求都在、順序不變', () => {
+test('cpu_report --records：逐筆紀錄只有固定的八個欄位（網址只取路徑；不抄標頭與記錄內容）；每一筆列入統計的請求都在、順序不變', () => {
   const id = 'ab'.repeat(16), other = 'cd'.repeat(16);
   const events = [
     tailEvent('GET', `${SITE}/?lang=zh&secret=should-not-appear`, 3, 'ok', { wallTime: 41, eventTimestamp: 1765335900000 }),
@@ -1296,7 +1296,9 @@ test('cpu_report --records：逐筆紀錄是去識別的（沒有網址、參數
     { record: 1, seq: 7, operation: `GET ${UNREADABLE_URL}`, cpuTime: 1, wallTime: null, outcome: 'unknown', status: null, eventTimestamp: null },
   ]);
   assert.equal(RECORD_VERSION, 1);
-  // 每一筆只有這八個欄位（wallTime 只是照抄，供對照；不合格的值寫成 null）；整份紀錄裡沒有任何可以認出網址、照片、登入或內容的東西
+  // 每一筆只有這八個欄位（wallTime 只是照抄，供對照；不合格的值寫成 null）。
+  // 這一批輸入裡的主機名稱、網址參數、標頭、記錄內容、32 個字的編號都沒有被抄進去；
+  // 但路徑本身是照原樣留下的，所以逐筆紀錄不是「保證去識別」的資料（見下面「不是已經去識別的資料」那個測試）
   for (const record of records) { assert.deepEqual(Object.keys(record), ['record', 'seq', 'operation', 'cpuTime', 'wallTime', 'outcome', 'status', 'eventTimestamp']); }
   for (const bad of [-4, '41', null, NaN, Infinity, { ms: 4 }, true]) { assert.equal(toRecords([tailEvent('GET', `${SITE}/`, 1, 'ok', { wallTime: bad })])[0].wallTime, null, String(bad)); }
   assert.equal(toRecords([tailEvent('GET', `${SITE}/`, 1)])[0].wallTime, null, '沒有這個欄位');
@@ -1344,18 +1346,29 @@ test('cpu_report --records：把逐筆紀錄讀回來重算，報告與判定和
   const methods = { [`${SITE}/login`]: 'POST', [`${SITE}/reply`]: 'POST', [`${SITE}//double//slash/`]: 'delete', [`${SITE}/%E2%80%A8line`]: 'P0ST-x' };
   const cpuValues = [0, 1, 3, 9, 9.99, 10, 10.5, 25, undefined, null, -1, '5', NaN, Infinity];
   const outcomes = ['ok', 'ok', 'ok', 'exception', 'canceled', 'exceededCpu', 'not valid!'];
-  const seen = { pass: 0, fail: 0, unknown: 0 };
+  const seen = { pass: 0, fail: 0, unknown: 0, odd: 0 };
   for (let round = 0; round < 1500; round++) {
     const events = [];
+    let odd = 0;
     for (let i = Math.floor(next() * 8); i > 0; i--) {
       if (next() < 0.1) { events.push({ outcome: pick(['ok', 'exceededCpu']), event: pick([null, { cron: '* * * * *' }]), cpuTime: pick(cpuValues) }); continue; }
+      // 偶爾混進「自稱是逐筆紀錄、卻不是支援版本」的資料：存下來再讀回來，它們不能不見，結果也不能變
+      if (round % 5 === 4 && next() < 0.15) {
+        odd += 1;
+        const marker = pick([{ record: 2 }, { record: '1' }, { record: null }, { record: 0 }, {}]);
+        events.push({ ...marker, seq: 1, operation: pick(['POST /login', 'GET /']), cpuTime: pick(cpuValues), outcome: pick(['ok', 'ok', 'exceededCpu', 'canceled']) });
+        continue;
+      }
       const url = pick(urls), clean = round % 3 === 0;
       events.push(tailEvent(methods[url] || 'GET', url, clean ? pick([0, 1, 3, 4]) : pick(cpuValues), clean ? 'ok' : pick(outcomes), next() < 0.5 ? { wallTime: Math.floor(next() * 300) } : {}));
     }
     const options = { limitMs: pick([10, 10, 5, 30]), expect: pick([[], MAIN_OPERATIONS.visitor]) };
-    seen[sameSummary(events, options, `round ${round}`).verdict] += 1;
+    const summary = sameSummary(events, options, `round ${round}`);
+    assert.equal(summary.unsupported, odd, `round ${round}`);
+    if (odd > 0) { assert.notEqual(summary.verdict, 'pass', `round ${round}`); seen.odd += 1; }
+    seen[summary.verdict] += 1;
   }
-  assert.ok(seen.pass >= 30 && seen.fail >= 200 && seen.unknown >= 200, JSON.stringify(seen));
+  assert.ok(seen.pass >= 30 && seen.fail >= 200 && seen.unknown >= 200 && seen.odd >= 50, JSON.stringify(seen));
 
   // 紀錄被人改壞：操作名稱不是合理的文字 → 照樣算一筆，歸在「讀不出來」；CPU 數值不合格 → 缺值（無法判定）
   const record = (operation, cpuTime, extra = {}) => ({ record: 1, seq: 1, operation, cpuTime, wallTime: null, outcome: 'ok', status: 200, eventTimestamp: null, ...extra });
@@ -1377,12 +1390,238 @@ test('cpu_report --records：把逐筆紀錄讀回來重算，報告與判定和
   const tampered = summarize([record('POST /login', 3), record(null, 2), record('GET /', '1')], {});
   assert.deepEqual([tampered.total, tampered.measured, tampered.missing, tampered.verdict], [3, 2, 1, 'unknown']);
   assert.ok(rowOf(tampered, UNREADABLE_RECORD));
-  // 版本不對的物件不是紀錄：沒有請求的資料，所以不列入
-  assert.equal(summarize([{ ...record('POST /login', 50), record: 2 }]).verdict, 'unknown');
-  assert.equal(summarize([{ ...record('POST /login', 50), record: 2 }]).total, 0);
+  // 版本不對的那一筆不是看得懂的紀錄：內容不採用（不算進收到的請求），但會另外算成一筆「不支援」，不是不見
+  const wrongVersion = summarize([{ ...record('POST /login', 50), record: 2 }]);
+  assert.deepEqual([wrongVersion.verdict, wrongVersion.total, wrongVersion.unsupported], ['unknown', 0, 1]);
   // 紀錄裡的 11 ms 一樣是沒通過；紀錄裡被平台中止的也是
   assert.equal(summarize([record('POST /login', 11)]).verdict, 'fail');
   assert.equal(summarize([record('POST /login', 2, { outcome: 'exceededCpu' })]).verdict, 'fail');
+});
+
+test('cpu_report：自稱是逐筆紀錄、卻不是支援版本的資料不會被默默略過，結果不會是通過（Codex 重現的案例）', () => {
+  const record = (operation, cpuTime, extra = {}) => ({ record: 1, seq: 1, operation, cpuTime, wallTime: null, outcome: 'ok', status: 200, eventTimestamp: null, ...extra });
+  const options = { expect: MAIN_OPERATIONS.visitor };
+  const numbers = (summary) => [summary.verdict, summary.total, summary.measured, summary.missing, summary.unsupported];
+  // 五種一定要量的操作各一筆 1 ms 的版本 1 紀錄：單獨看是通過（正常的紀錄不受影響）
+  const complete = MAIN_OPERATIONS.visitor.map((operation, i) => record(operation, 1, { seq: i + 1 }));
+  assert.deepEqual(numbers(summarize(complete, options)), ['pass', 5, 5, 0, 0]);
+  assert.deepEqual(numbers(summarize(complete)), ['pass', 5, 5, 0, 0]);
+
+  // Codex 的案例：再混進一筆 record: 2、POST /login、cpuTime 11、outcome ok。修正前這一筆被當成雜訊略過，結果是通過
+  const codex = { record: 2, seq: 6, operation: 'POST /login', cpuTime: 11, outcome: 'ok' };
+  const mixed = summarize([...complete, codex], options);
+  assert.deepEqual(numbers(mixed), ['unknown', 5, 5, 0, 1]);
+  const row = rowOf(mixed, UNSUPPORTED_RECORD);
+  assert.deepEqual([row.count, row.measured, row.missing, row.min, row.max, row.status, row.outcomes], [1, 0, 1, null, null, 'unknown', {}]);
+  assert.deepEqual([rowOf(mixed, 'POST /login').count, rowOf(mixed, 'POST /login').max], [1, 1], '那一筆的內容沒有被採用，也沒有被算進登入那一列');
+  const report = formatReport(mixed, 10, { expectLabel: '訪客端' });
+  assert.match(report, /（不支援的逐筆紀錄）\s+0／1\s+—／—／—\s+？ 無法判定　1 筆的格式不是這支工具支援的，內容沒有採用/);
+  assert.match(report, /^？ 無法判定：有 1 筆資料自稱是逐筆紀錄，但不是這支工具支援的格式（支援的版本：1）。它們的內容沒有採用，也不能當作不存在，所以不能判定通過。/m);
+  assert.ok(!report.includes('✔ 收到的') && !/^✖/m.test(report), report);
+
+  // 各種「帶著標記、卻不是版本 1」的寫法，放在前面、中間、後面，有沒有 --expect、內容寫什麼，都一樣：算一筆不支援，不會是通過
+  const markers = [
+    { record: 2 }, { record: 0 }, { record: -1 }, { record: 1.5 }, { record: 3 }, { record: 100 }, { record: '1' }, { record: '2' }, { record: 'v1' }, { record: '' },
+    { record: null }, { record: true }, { record: false }, { record: [1] }, { record: { version: 1 } }, { record: undefined },
+    {},                                    // 沒有 record 欄位，但有 operation 而沒有 event：標記被拿掉的紀錄
+  ];
+  const contents = [
+    { operation: 'POST /login', cpuTime: 11, outcome: 'ok' }, { operation: 'POST /login', cpuTime: 1, outcome: 'ok' }, { operation: 'GET /', cpuTime: 0 },
+    { operation: 'GET /photo/:id/thumb', outcome: 'canceled' }, { operation: 5, cpuTime: '11' }, { operation: null },
+  ];
+  let checked = 0;
+  for (const marker of markers) {
+    for (const content of contents) {
+      const odd = { ...content, ...marker, seq: 9 };
+      assert.equal(isUnsupportedRecord(odd), true, JSON.stringify(odd));
+      assert.equal(operationOf(odd), UNSUPPORTED_RECORD, JSON.stringify(odd));
+      for (const events of [[odd, ...complete], [...complete.slice(0, 2), odd, ...complete.slice(2)], [...complete, odd]]) {
+        for (const opts of [options, {}, { limitMs: 30 }]) {
+          const summary = summarize(events, opts);
+          assert.deepEqual(numbers(summary), ['unknown', 5, 5, 0, 1], JSON.stringify(odd));
+          assert.match(formatReport(summary, opts.limitMs || 10), /^？ 無法判定：有 1 筆資料自稱是逐筆紀錄/m);
+          checked += 1;
+        }
+      }
+    }
+  }
+  assert.equal(checked, markers.length * contents.length * 9);
+  // 只有不支援的資料、沒有別的：無法判定，而且說得出原因（不是「沒有收到任何請求」）
+  const alone = summarize([codex]);
+  assert.deepEqual(numbers(alone), ['unknown', 0, 0, 0, 1]);
+  assert.match(formatReport(alone, 10), /^？ 無法判定：有 1 筆資料自稱是逐筆紀錄[^\n]*\n  另外，沒有其他看得懂的請求紀錄。/m);
+  // 好幾筆不支援的：每一筆都算
+  assert.equal(summarize([codex, ...complete, { record: 3 }, { operation: 'GET /' }], options).unsupported, 3);
+  // 同時還有缺值或沒量到的操作：一樣是無法判定，三種原因都列出來
+  const several = summarize([codex, record('POST /login', undefined), record('GET /', 1)], options);
+  assert.deepEqual(numbers(several), ['unknown', 2, 1, 1, 1]);
+  const severalReport = formatReport(several, 10, { expectLabel: '訪客端' });
+  assert.match(severalReport, /另外有 1 筆請求沒有有效的 CPU 數值：POST \/login（0／1）。/);
+  assert.match(severalReport, /另外，一定要量的操作裡還沒有有效量測的：GET \/photo\/:id\/full、GET \/photo\/:id\/thumb、POST \/login、POST \/reply。/);
+
+  // 原本的規則照舊：版本 1 的紀錄 10 ms、11 ms、被平台中止，都是沒通過；混了不支援的資料時也是（沒通過優先），而且報告會提到那些資料
+  for (const failing of [record('POST /login', 10), record('POST /login', 11), record('POST /login', 10.5), record('GET /', 1, { outcome: 'exceededCpu' })]) {
+    assert.equal(summarize([...complete, failing], options).verdict, 'fail');
+    const both = summarize([...complete, failing, codex], options);
+    assert.deepEqual([both.verdict, both.unsupported], ['fail', 1]);
+    const text = formatReport(both, 10, { expectLabel: '訪客端' });
+    assert.match(text, /^✖ 有操作的 CPU 時間達到或超過 10 ms/m);
+    assert.match(text, /^  另外，有 1 筆資料自稱是逐筆紀錄，但不是這支工具支援的格式/m);
+  }
+  assert.equal(summarize([...complete, record('POST /login', 9.99)], options).verdict, 'pass', '低於上限的版本 1 紀錄照舊是通過');
+  // 不支援的那一筆寫著被平台中止：沿用「exceededCpu 不管是什麼資料都算沒通過」的規則（修正前就是這樣，沒有變鬆）
+  const exceeded = summarize([...complete, { ...codex, cpuTime: 1, outcome: 'exceededCpu' }], options);
+  assert.deepEqual(numbers(exceeded), ['fail', 5, 5, 0, 1]);
+  assert.deepEqual([rowOf(exceeded, UNSUPPORTED_RECORD).status, rowOf(exceeded, UNSUPPORTED_RECORD).outcomes], ['fail', { exceededCpu: 1 }]);
+  // 它的 CPU 數值不會被讀：就算寫的是 1 ms 也不算有效的量測、寫 50 ms 也不會因此變成「沒通過」（看不懂的格式不照自己的意思讀）
+  for (const cpuTime of [0, 1, 9, 10, 11, 50, 1e9, -1, null, '11']) {
+    assert.deepEqual(numbers(summarize([...complete, { ...codex, cpuTime }], options)), ['unknown', 5, 5, 0, 1], String(cpuTime));
+  }
+
+  // 不算「自稱是逐筆紀錄」的：wrangler tail 的事件（有 event；就算剛好也有 operation）、其他不是請求的事件——這些照原本的規則
+  const tail = tailEvent('POST', `${SITE}/login`, 3);
+  for (const plain of [tail, { ...tail, operation: 'POST /whatever' }, { outcome: 'ok', event: null }, { outcome: 'ok', event: { cron: '* * * * *' } }, {}, { cpuTime: 11, outcome: 'ok' }, { seq: 6, cpuTime: 11 }, null, 5, 'x', [1]]) {
+    assert.equal(isUnsupportedRecord(plain), false, JSON.stringify(plain));
+  }
+  assert.equal(operationOf({ ...tail, operation: 'POST /whatever' }), 'POST /login');
+  assert.deepEqual(numbers(summarize([...complete, { outcome: 'ok', event: null }, {}, { cpuTime: 11, outcome: 'ok' }], options)), ['pass', 5, 5, 0, 0]);
+  // record 是數字 1 就是支援的版本（JSON 裡寫 1.0、1e0 讀進來也是 1）
+  assert.deepEqual(numbers(summarize(parseEvents('{"record":1.0,"operation":"GET /","cpuTime":1,"outcome":"ok"}\n{"record":1e0,"operation":"GET /","cpuTime":2,"outcome":"ok"}'))), ['pass', 2, 2, 0, 0]);
+});
+
+test('cpu_report --records：不支援的逐筆紀錄另存之後記號還在，再重算一樣不會是通過（洗不掉）', () => {
+  const record = (operation, cpuTime, extra = {}) => ({ record: 1, seq: 1, operation, cpuTime, wallTime: null, outcome: 'ok', status: 200, eventTimestamp: null, ...extra });
+  const options = { expect: MAIN_OPERATIONS.visitor };
+  const complete = MAIN_OPERATIONS.visitor.map((operation, i) => record(operation, 1, { seq: i + 1 }));
+  const codex = { record: 2, seq: 6, operation: 'POST /login', cpuTime: 11, outcome: 'ok', status: 303, wallTime: 190, eventTimestamp: 1765335912345, secret: 'should-not-appear' };
+  const lines = (records) => records.map((item) => JSON.stringify(item)).join('\n');
+  const marker = (seq, outcome = 'unknown') => ({ record: 1, seq, operation: UNSUPPORTED_RECORD, cpuTime: null, wallTime: null, outcome, status: null, eventTimestamp: null });
+
+  // 另存：不支援的那一筆留下一筆記號，位置不變；原本的內容（11、POST /login、其他欄位）沒有抄過來
+  const events = [...complete.slice(0, 3), codex, ...complete.slice(3)];
+  const original = summarize(events, options);
+  assert.deepEqual([original.verdict, original.unsupported], ['unknown', 1]);
+  const saved = toRecords(events);
+  assert.equal(saved.length, 6);
+  assert.deepEqual(saved[3], marker(4));
+  assert.deepEqual(saved.map((item) => item.seq), [1, 2, 3, 4, 5, 6]);
+  for (const item of saved) { assert.deepEqual(Object.keys(item), ['record', 'seq', 'operation', 'cpuTime', 'wallTime', 'outcome', 'status', 'eventTimestamp']); }
+  for (const leak of ['should-not-appear', '190', '303', '1765335912345', '"cpuTime":11']) { assert.ok(!lines(saved).includes(leak), leak); }
+
+  // 另存、重算、再另存、再重算…：每一輪的統計、判定、報告文字都和第一次一樣，記號一直在
+  let text = lines(saved);
+  for (let cycle = 1; cycle <= 4; cycle++) {
+    const replayed = parseEvents(text);
+    const again = summarize(replayed, options);
+    assert.deepEqual(again, original, `第 ${cycle} 輪`);
+    assert.equal(formatReport(again, 10, { expectLabel: '訪客端' }), formatReport(original, 10, { expectLabel: '訪客端' }), `第 ${cycle} 輪`);
+    assert.deepEqual(toRecords(replayed), saved, `第 ${cycle} 輪`);
+    text = lines(toRecords(replayed));
+  }
+  // 記號就算被人填上看起來正常的內容（1 ms、ok、200），還是不支援：不會被當成一筆有效的量測
+  for (const filled of [{ cpuTime: 1 }, { cpuTime: 1, outcome: 'ok', status: 200, wallTime: 5, eventTimestamp: 1 }, { cpuTime: 0, seq: 1 }]) {
+    const tampered = summarize([...complete, { ...marker(6), ...filled }], options);
+    assert.deepEqual([tampered.verdict, tampered.total, tampered.unsupported], ['unknown', 5, 1], JSON.stringify(filled));
+    assert.deepEqual(toRecords([{ ...marker(6), ...filled }]), [marker(1)], '再另存時又變回空白的記號');
+  }
+  // 記號的名稱不會被當成一般的操作名稱；別的名稱也不會被當成記號
+  assert.equal(operationOf(marker(1)), UNSUPPORTED_RECORD);
+  assert.equal(isUnsupportedRecord(marker(1)), true);
+  assert.equal(isUnsupportedRecord(record('GET /', 1)), false);
+  assert.equal(operationOf(record(`${UNSUPPORTED_RECORD} `, 1)), UNREADABLE_RECORD);
+
+  // 寫著被平台中止的不支援資料：另存之後還是「被平台中止」，重算還是沒通過
+  const exceededEvents = [...complete, { ...codex, outcome: 'exceededCpu' }];
+  const exceeded = summarize(exceededEvents, options);
+  assert.equal(exceeded.verdict, 'fail');
+  assert.deepEqual(toRecords(exceededEvents)[5], marker(6, 'exceededCpu'));
+  assert.deepEqual(summarize(parseEvents(lines(toRecords(exceededEvents))), options), exceeded);
+  // 其他的結束狀態不抄（看不懂的格式不照自己的意思讀），一律記成 unknown
+  for (const outcome of ['ok', 'canceled', 'exception', 'not valid!', undefined, 5]) {
+    assert.deepEqual(toRecords([{ ...codex, outcome }]), [marker(1)], String(outcome));
+  }
+
+  // 命令列：結束代碼、訊息、另存的檔案、拿另存的檔案再重算
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cpu-report-unsupported-'));
+  try {
+    const script = path.join(ROOT, 'scripts', 'cpu_report.mjs');
+    const run = (args, extra = {}) => { const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', ...extra }); return { code: result.status, out: result.stdout, err: result.stderr }; };
+    const write = (name, items) => { const file = path.join(dir, name); writeFileSync(file, `${lines(items)}\n`); return file; };
+    // 正常的版本 1 紀錄：通過，結束代碼 0（沒有受這次修改影響）
+    const clean = run([write('clean.jsonl', complete), '--expect', 'visitor']);
+    assert.equal(clean.code, 0);
+    assert.match(clean.out, /^✔ 收到的 5 筆請求都有 CPU 數值/m);
+    // Codex 的案例：修正前結束代碼是 0；現在是 2（無法判定）
+    const input = write('codex.jsonl', [...complete, { record: 2, seq: 6, operation: 'POST /login', cpuTime: 11, outcome: 'ok' }]);
+    const resaved = path.join(dir, 'resaved.jsonl');
+    const first = run([input, '--expect', 'visitor', '--records', resaved]);
+    assert.equal(first.code, 2);
+    assert.match(first.out, /^？ 無法判定：有 1 筆資料自稱是逐筆紀錄/m);
+    assert.ok(!first.out.includes('✔ 收到的'));
+    assert.match(first.out, /\n逐筆紀錄：6 筆，寫到 /);
+    assert.match(first.out, /\n其中 1 筆是「不支援的逐筆紀錄」的記號：原本的內容沒有抄過來；之後拿這個檔案重算，一樣不會是通過。/);
+    const resavedLines = readFileSync(resaved, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(resavedLines[5], marker(6));
+    assert.deepEqual(resavedLines.slice(0, 5), complete);
+    // 拿另存的檔案重算、再另存、再重算：一直是 2
+    const second = run([resaved, '--expect', 'visitor', '--records', path.join(dir, 'resaved-2.jsonl')]);
+    assert.equal(second.code, 2);
+    assert.equal(readFileSync(path.join(dir, 'resaved-2.jsonl'), 'utf8'), readFileSync(resaved, 'utf8'));
+    assert.equal(run([path.join(dir, 'resaved-2.jsonl'), '--expect', 'visitor']).code, 2);
+    assert.equal(run([path.join(dir, 'resaved-2.jsonl')]).code, 2, '不加 --expect 也一樣');
+    assert.equal(run(['--expect', 'visitor'], { input: readFileSync(input, 'utf8') }).code, 2, '從管線讀也一樣');
+    // 標記被拿掉的那一種
+    assert.equal(run([write('no-marker.jsonl', [...complete, { seq: 6, operation: 'POST /login', cpuTime: 11, outcome: 'ok' }]), '--expect', 'visitor']).code, 2);
+    // 同時有版本 1 的 11 ms：沒通過（結束代碼 1），而且提到那筆不支援的資料
+    const failing = run([write('fail.jsonl', [...complete, record('POST /login', 11), { record: 2, operation: 'GET /', cpuTime: 1 }]), '--expect', 'visitor']);
+    assert.equal(failing.code, 1);
+    assert.match(failing.out, /^  另外，有 1 筆資料自稱是逐筆紀錄/m);
+    // 不支援的那一筆寫著被平台中止：沒通過
+    assert.equal(run([write('exceeded.jsonl', [...complete, { record: 2, operation: 'GET /', outcome: 'exceededCpu' }]), '--expect', 'visitor']).code, 1);
+    // 沒有不支援的資料時，另存的訊息不會提到記號
+    const plain = run([path.join(dir, 'clean.jsonl'), '--records', path.join(dir, 'clean-2.jsonl')]);
+    assert.equal(plain.code, 0);
+    assert.ok(!plain.out.includes('記號'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('cpu_report：報告與逐筆紀錄不是「已經去識別」的資料——認不得的路徑照原樣留下，讀回來的紀錄照抄', () => {
+  const id = 'ab'.repeat(16);
+  // 會被整理掉的：主機名稱、網址參數與 # 後面的部分、標頭、記錄內容、32 個小寫十六進位字的編號
+  const cleaned = operationOf(tailEvent('GET', `${SITE}/photo/${id}/thumb?token=should-not-appear#frag`, 1));
+  assert.equal(cleaned, 'GET /photo/:id/thumb');
+  // 不會被整理掉的：其餘的路徑。這些都可能帶著可以辨識的內容，會原樣出現在報告與逐筆紀錄裡
+  const kept = [
+    ['/users/someone@example.com/profile', 'GET /users/someone@example.com/profile'],          // 路徑裡的電子郵件
+    [`/photo/${'AB'.repeat(16)}/thumb`, `GET /photo/${'AB'.repeat(16)}/thumb`],                  // 大寫的 32 個字
+    [`/photo/${'ab'.repeat(15)}a/thumb`, `GET /photo/${'ab'.repeat(15)}a/thumb`],                // 31 個字
+    ['/orders/1234567890', 'GET /orders/1234567890'],                                            // 數字的編號
+    ['/u/123e4567-e89b-12d3-a456-426614174000', 'GET /u/123e4567-e89b-12d3-a456-426614174000'],  // 有連字號的編號
+    ['/reset/eyJhbGciOiJIUzI1NiJ9.e30.abc_DEF-123', 'GET /reset/eyJhbGciOiJIUzI1NiJ9.e30.abc_DEF-123'],   // 寫在路徑裡的憑證
+    ['/replies/REDACTED/delete', 'GET /replies/REDACTED/delete'],                                // wrangler 自己遮掉的照原樣
+  ];
+  const events = kept.map(([pathname]) => tailEvent('GET', `${SITE}${pathname}`, 1));
+  assert.deepEqual(events.map(operationOf), kept.map(([, name]) => name));
+  const report = formatReport(summarize(events), 10);
+  const written = toRecords(events).map((item) => JSON.stringify(item)).join('\n');
+  for (const [, name] of kept) {
+    assert.ok(report.includes(name), `報告裡照原樣出現：${name}`);
+    assert.ok(written.includes(JSON.stringify(name)), `逐筆紀錄裡照原樣出現：${name}`);
+  }
+  // 讀回來的紀錄：operation 是照抄的，不會再整理一次——裡面如果有參數或編號，就留在報告與另存的檔案裡
+  const record = (operation) => ({ record: 1, seq: 1, operation, cpuTime: 1, wallTime: null, outcome: 'ok', status: 200, eventTimestamp: null });
+  for (const name of ['GET /search?q=someone&token=abc', `GET /photo/${id}/thumb`, 'POST /login#fragment', 'GET /users/someone@example.com']) {
+    assert.equal(operationOf(record(name)), name);
+    assert.ok(formatReport(summarize([record(name)]), 10).includes(name));
+    assert.equal(toRecords([record(name)])[0].operation, name);
+  }
+  // 所以工具自己的說明與訊息不可以保證「沒有參數或編號」「已經去識別」
+  const tool = source('scripts/cpu_report.mjs');
+  for (const claim of ['去識別的逐筆紀錄', '沒有網址、參數、編號', '不含：網址、網址參數、照片或回覆的編號']) { assert.ok(!tool.includes(claim), claim); }
+  assert.match(tool, /不保證不含可以辨識的內容/);
+  const readme = source('README.md');
+  assert.ok(!readme.includes('裡面沒有網址、網址參數、編號、標頭與記錄內容'));
+  assert.match(readme, /不是保證去識別的資料/);
 });
 
 test('cpu_report：印在畫面上的檔案位置，家目錄的部分寫成 ~', () => {
@@ -1415,7 +1654,8 @@ test('cpu_report --records：命令列——寫到指定的檔案；檔案已經
     const first = run([input, '--expect', 'visitor', '--records', out]);
     assert.equal(first.code, 1, '登入 11 ms：沒通過（結束代碼不因為寫了紀錄而改變）');
     assert.match(first.out, /POST \/login\s+1／1\s+11／11／11\s+✖ 達到或超過上限/);
-    assert.match(first.out, /去識別的逐筆紀錄：5 筆，寫到 /);
+    assert.match(first.out, /\n逐筆紀錄：5 筆，寫到 .*路徑是照原樣留下的，不保證不含可以辨識的內容。只留在這台電腦、放在 repo 以外，不要提交。/);
+    assert.ok(!first.out.includes('去識別'), '訊息不再說紀錄是去識別的');
     const saved = readFileSync(out, 'utf8');
     assert.equal(saved.trim().split('\n').length, 5);
     assert.deepEqual(saved.trim().split('\n').map((line) => JSON.parse(line)).map((r) => [r.seq, r.operation, r.cpuTime, r.wallTime, r.outcome, r.status]), [
@@ -1429,7 +1669,7 @@ test('cpu_report --records：命令列——寫到指定的檔案；檔案已經
     // 拿紀錄檔重算：報告的表格與判定一樣
     const replay = run([out, '--expect', 'visitor']);
     assert.equal(replay.code, 1);
-    assert.equal(replay.out.trimEnd(), first.out.slice(0, first.out.indexOf('\n去識別的逐筆紀錄')).trimEnd());
+    assert.equal(replay.out.trimEnd(), first.out.slice(0, first.out.indexOf('\n逐筆紀錄：')).trimEnd());
     // 從管線讀也可以（wrangler tail 就是這樣接的）
     const piped = run(['--expect', 'visitor', '--records', path.join(dir, 'piped.jsonl')], { input: readFileSync(input, 'utf8') });
     assert.equal(piped.code, 1);
@@ -1479,7 +1719,7 @@ test('cpu_report --records：命令列——寫到指定的檔案；檔案已經
     mkdirSync(home, { recursive: true });
     const env = { ...process.env, HOME: home };
     const shown = run([input, '--records', path.join(home, 'room-cpu-1.jsonl')], { env });
-    assert.match(shown.out, /寫到 ~\/room-cpu-1\.jsonl（/);
+    assert.match(shown.out, /寫到 ~\/room-cpu-1\.jsonl。/);
     assert.ok(!shown.out.includes('someone') && !shown.err.includes('someone'));
     const exists = run([input, '--records', path.join(home, 'room-cpu-1.jsonl')], { env });
     assert.equal(exists.code, 64);
