@@ -15,6 +15,8 @@
 // 注意：
 // - 這個腳本只印「方法＋路徑（編號換成 :id）」與統計數字，不印網址參數、標頭或記錄內容。
 //   請直接用管線接過來，不要把 wrangler tail 的原始輸出存成檔案放進 repo。
+// - wrangler tail 會把網址裡的照片編號顯示成 REDACTED。/photo/REDACTED/thumb 與 /photo/REDACTED/full
+//   算成照片的兩種操作（和 32 個字的編號同一列）；其他帶 REDACTED 的路徑不會被當成照片。
 // - 每一筆請求的 CPU 時間讀的是 cpuTime 欄位（毫秒），只接受有限、不是負數的數值。
 //   沒有這個欄位、或值不是這樣的數字（null、字串、負數、無限大…）的那一筆，算「缺少有效的 CPU 數值」。
 //   不會拿 wallTime（從開始到結束經過的時間，包含等待資料庫與網路）來代替：那不是 CPU 時間。
@@ -68,8 +70,18 @@ export const MAIN_OPERATIONS = {
 };
 
 /**
+ * wrangler tail 的輸出會把網址路徑裡的照片編號換成字面上的 REDACTED（2026-12-10 第一次對正式環境的輸出執行時確認）。
+ * 只有這兩種「已經在正式環境的輸出裡看過」的路徑會被當成照片的操作：/photo/REDACTED/thumb、/photo/REDACTED/full。
+ * 要整個路徑一模一樣才算；其他帶著 REDACTED 的路徑照原樣列成另一種操作，不會算進照片的操作裡。
+ */
+const REDACTED_PHOTO = /^\/photo\/REDACTED\/(thumb|full)$/;
+
+/**
  * 把一筆事件整理成「操作」的名稱：方法＋路徑，路徑裡的編號換成 :id，不含網址參數。
  * 不是 HTTP 請求的事件（排程、佇列…）回傳 null；是請求但網址讀不出來的，歸在 UNREADABLE_URL。
+ *
+ * 名稱裡的「:id」只會來自兩個地方：32 個十六進位字的編號，或上面那兩種被遮成 REDACTED 的照片路徑。
+ * 路徑裡原本就寫著的冒號先換成 %3A，所以有人直接要 /photo/:id/thumb 這種網址時，不會被當成照片的操作。
  */
 export function operationOf(event) {
   const request = event && event.event && event.event.request;
@@ -77,7 +89,9 @@ export function operationOf(event) {
   const method = String(request.method || 'GET').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'GET';
   let pathname;
   try { pathname = new URL(request.url).pathname; } catch (err) { return `${method} ${UNREADABLE_URL}`; }
-  return `${method} ${pathname.replace(/[a-f0-9]{32}/g, ':id')}`;
+  const redacted = REDACTED_PHOTO.exec(pathname);
+  if (redacted) { return `${method} /photo/:id/${redacted[1]}`; }
+  return `${method} ${pathname.replace(/:/g, '%3A').replace(/[a-f0-9]{32}/g, ':id')}`;
 }
 
 /** CPU 數值只接受有限、不是負數的數字。null、字串、布林、NaN、無限大、負數都不算 */

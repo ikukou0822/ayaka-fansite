@@ -1109,6 +1109,146 @@ test('cpu_report --expect：驗收時要求每一種主要操作都至少有一�
   assert.match(formatReport(overAndUncovered, 10, { expectLabel: '管理端' }), /✖ 有操作的 CPU 時間達到或超過 10 ms[\s\S]*還沒有有效量測的：POST \/access\/generate。/);
 });
 
+test('cpu_report：照片編號被顯示成 REDACTED 時，只有已確認的兩種路徑算成照片的操作；其他路徑不會被誤算', () => {
+  // 2026-12-10 第一次對正式環境的輸出執行：wrangler tail 把網址裡的照片編號換成字面上的 REDACTED
+  const id = 'ab'.repeat(16);
+  const op = (method, pathAndQuery) => operationOf(tailEvent(method, `${SITE}${pathAndQuery}`, 1));
+  const photoOps = ['GET /photo/:id/thumb', 'GET /photo/:id/full'];
+
+  // 已確認的兩種路徑
+  assert.equal(op('GET', '/photo/REDACTED/thumb'), 'GET /photo/:id/thumb');
+  assert.equal(op('GET', '/photo/REDACTED/full'), 'GET /photo/:id/full');
+  assert.equal(op('GET', '/photo/REDACTED/full?v=1&secret=should-not-appear'), 'GET /photo/:id/full', '網址參數照樣不列入');
+  // 32 個字的編號（本機、或沒有被遮住的時候）和原本一樣
+  assert.equal(op('GET', `/photo/${id}/thumb`), 'GET /photo/:id/thumb');
+  assert.equal(op('GET', `/photo/${id}/full`), 'GET /photo/:id/full');
+  // 方法不同就是另一種操作，不會算進「GET 照片」那兩列
+  assert.equal(op('HEAD', '/photo/REDACTED/thumb'), 'HEAD /photo/:id/thumb');
+  assert.equal(op('POST', '/photo/REDACTED/full'), 'POST /photo/:id/full');
+
+  // 其他路徑：照原樣列成另一種操作，不是照片的操作
+  const others = {
+    '/photo/REDACTED': 'GET /photo/REDACTED',
+    '/photo/REDACTED/': 'GET /photo/REDACTED/',
+    '/photo/REDACTED/thumb/': 'GET /photo/REDACTED/thumb/',
+    '/photo/REDACTED/thumb/extra': 'GET /photo/REDACTED/thumb/extra',
+    '/photo/REDACTED/other': 'GET /photo/REDACTED/other',
+    '/photo/REDACTED/thumbnail': 'GET /photo/REDACTED/thumbnail',
+    '/photo/REDACTED/full.jpg': 'GET /photo/REDACTED/full.jpg',
+    '/photo/REDACTED/THUMB': 'GET /photo/REDACTED/THUMB',
+    '/photo/redacted/thumb': 'GET /photo/redacted/thumb',
+    '/photo/REDACTED2/thumb': 'GET /photo/REDACTED2/thumb',
+    '/photo/XREDACTED/thumb': 'GET /photo/XREDACTED/thumb',
+    '/photo/REDACTED/REDACTED': 'GET /photo/REDACTED/REDACTED',
+    '/photo//thumb': 'GET /photo//thumb',
+    '/photo/thumb': 'GET /photo/thumb',
+    '/photos/REDACTED/thumb': 'GET /photos/REDACTED/thumb',
+    '/photos/REDACTED/delete': 'GET /photos/REDACTED/delete',
+    '/replies/REDACTED/delete': 'GET /replies/REDACTED/delete',
+    '/x/photo/REDACTED/thumb': 'GET /x/photo/REDACTED/thumb',
+    '/REDACTED/thumb': 'GET /REDACTED/thumb',
+    '/REDACTED': 'GET /REDACTED',
+    // 有人直接要「:id」這種字面上的網址：冒號會被換掉，不會和換出來的 :id 混在一起
+    '/photo/:id/thumb': 'GET /photo/%3Aid/thumb',
+    '/photo/:id/full': 'GET /photo/%3Aid/full',
+    // 編號的長度不對：不是照片的網址
+    [`/photo/${id}${id}/thumb`]: 'GET /photo/:id:id/thumb',
+    [`/photo/${id}a/full`]: 'GET /photo/:ida/full',
+    [`/photo/${id.slice(1)}/thumb`]: `GET /photo/${id.slice(1)}/thumb`,
+  };
+  for (const [pathname, expected] of Object.entries(others)) {
+    assert.equal(op('GET', pathname), expected, pathname);
+    assert.ok(!photoOps.includes(op('GET', pathname)), `${pathname} 不可以被算成照片的操作`);
+  }
+
+  // 這些路徑有量到，也補不了「照片還沒量到」：要求的仍然是那兩種操作
+  const strays = Object.keys(others).map((pathname) => tailEvent('GET', `${SITE}${pathname}`, 1));
+  const base = [tailEvent('POST', `${SITE}/login`, 3), tailEvent('GET', `${SITE}/`, 2), tailEvent('POST', `${SITE}/reply`, 4)];
+  const withoutPhotos = summarize([...base, ...strays], { expect: MAIN_OPERATIONS.visitor });
+  assert.equal(withoutPhotos.verdict, 'unknown');
+  assert.deepEqual(withoutPhotos.uncovered, ['GET /photo/:id/full', 'GET /photo/:id/thumb']);
+  assert.deepEqual([rowOf(withoutPhotos, 'GET /photo/:id/thumb').count, rowOf(withoutPhotos, 'GET /photo/:id/full').count], [0, 0]);
+  assert.equal(withoutPhotos.total, base.length + strays.length, '每一筆請求都還在統計裡，沒有被丟掉');
+  // 加上真正的兩種之後才算量到
+  const withPhotos = summarize([...base, ...strays, tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 2), tailEvent('GET', `${SITE}/photo/REDACTED/full`, 2)], { expect: MAIN_OPERATIONS.visitor });
+  assert.deepEqual([withPhotos.verdict, withPhotos.uncovered], ['pass', []]);
+  assert.deepEqual([rowOf(withPhotos, 'GET /photo/:id/thumb').count, rowOf(withPhotos, 'GET /photo/:id/full').count], [1, 1], '那些別的路徑沒有混進這兩列');
+  // 遮住的和沒遮住的編號算在同一列
+  const mixed = summarize([tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 2), tailEvent('GET', `${SITE}/photo/${id}/thumb`, 3)]);
+  assert.deepEqual([rowOf(mixed, 'GET /photo/:id/thumb').count, rowOf(mixed, 'GET /photo/:id/thumb').max, mixed.rows.length], [2, 3, 1]);
+});
+
+test('cpu_report：照 2026-12-10 正式環境那一次的形狀（照片編號是 REDACTED、登入 11 ms）：照片認得出來，11 ms 仍然是沒通過', () => {
+  // 這不是那一次的原始紀錄——那一次只留下統計表，沒有逐筆的資料。這裡是照統計表上的筆數與數值寫的測試資料
+  const production = [
+    tailEvent('GET', `${SITE}/`, 0), tailEvent('GET', `${SITE}/`, 1), tailEvent('GET', `${SITE}/`, 3),
+    tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 2), tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 3),
+    tailEvent('GET', `${SITE}/photo/REDACTED/full`, 2),
+    tailEvent('POST', `${SITE}/login`, 11), tailEvent('POST', `${SITE}/logout`, 2), tailEvent('POST', `${SITE}/reply`, 5),
+  ];
+  const expect = MAIN_OPERATIONS.visitor;
+  const summary = summarize(production, { expect });
+  assert.equal(summary.verdict, 'fail', '登入 11 ms：達到或超過 10 ms，沒通過');
+  assert.deepEqual(summary.uncovered, [], '五種主要操作都有量到（修正之前，照片的兩種被當成還沒量到）');
+  assert.deepEqual([summary.total, summary.measured, summary.missing], [9, 9, 0], '九筆請求、九個 CPU 數值，一筆都沒有少');
+  assert.deepEqual(summary.rows.map((row) => [row.operation, row.count, row.measured, row.min, row.median, row.max, row.status, row.outcomes]), [
+    ['GET /', 3, 3, 0, 1, 3, 'pass', { ok: 3 }],
+    ['GET /photo/:id/full', 1, 1, 2, 2, 2, 'pass', { ok: 1 }],
+    ['GET /photo/:id/thumb', 2, 2, 2, 2, 3, 'pass', { ok: 2 }],
+    ['POST /login', 1, 1, 11, 11, 11, 'fail', { ok: 1 }],
+    ['POST /logout', 1, 1, 2, 2, 2, 'pass', { ok: 1 }],
+    ['POST /reply', 1, 1, 5, 5, 5, 'pass', { ok: 1 }],
+  ]);
+  const report = formatReport(summary, 10, { expectLabel: '訪客端' });
+  assert.match(report, /POST \/login\s+1／1\s+11／11／11\s+✖ 達到或超過上限　ok×1/);
+  assert.match(report, /GET \/photo\/:id\/thumb\s+2／2\s+2／2／3\s+✔　ok×2/);
+  assert.match(report, /GET \/photo\/:id\/full\s+1／1\s+2／2／2\s+✔　ok×1/);
+  assert.match(report, /^✖ 有操作的 CPU 時間達到或超過 10 ms/m);
+  for (const absent of ['REDACTED', '還沒量到', '還沒有有效量測的', '✔ 收到的', '？', 'example.workers.dev', 'login_ok']) { assert.ok(!report.includes(absent), `報告裡不應該有「${absent}」`); }
+
+  // 10 ms 的門檻沒有變：剛好 10 也是沒通過，9 才是通過
+  const withLogin = (cpu) => production.map((event) => (operationOf(event) === 'POST /login' ? { ...event, cpuTime: cpu } : event));
+  assert.equal(summarize(withLogin(10), { expect }).verdict, 'fail');
+  assert.equal(summarize(withLogin(10.5), { expect }).verdict, 'fail');
+  assert.equal(summarize(withLogin(9), { expect }).verdict, 'pass');
+  assert.match(formatReport(summarize(withLogin(9), { expect }), 10, { expectLabel: '訪客端' }), /✔ 收到的 9 筆請求都有 CPU 數值，而且都低於 10 ms；訪客端的每一種主要操作都至少量到一筆/);
+  // 之後量到比較低的數值，蓋不掉那一筆：同一批裡只要有一筆達到上限就是沒通過，最大值還是 11
+  const later = summarize([...production, ...[3, 4, 3, 5, 4].map((cpu) => tailEvent('POST', `${SITE}/login`, cpu))], { expect });
+  assert.equal(later.verdict, 'fail');
+  assert.deepEqual([rowOf(later, 'POST /login').count, rowOf(later, 'POST /login').min, rowOf(later, 'POST /login').max, rowOf(later, 'POST /login').status], [6, 3, 11, 'fail']);
+
+  // 缺值、缺操作、被平台中止：判定都和原本一樣
+  const calm = withLogin(4);
+  const missingValue = summarize(calm.map((event, i) => (i === 3 ? { ...event, cpuTime: undefined } : event)), { expect });
+  assert.equal(missingValue.verdict, 'unknown', '照片的請求少了 CPU 數值：無法判定，不是通過');
+  assert.deepEqual([rowOf(missingValue, 'GET /photo/:id/thumb').count, rowOf(missingValue, 'GET /photo/:id/thumb').measured, rowOf(missingValue, 'GET /photo/:id/thumb').missing, rowOf(missingValue, 'GET /photo/:id/thumb').status], [2, 1, 1, 'unknown']);
+  const missingOperation = summarize(calm.filter((event) => operationOf(event) !== 'GET /photo/:id/full'), { expect });
+  assert.deepEqual([missingOperation.verdict, missingOperation.uncovered], ['unknown', ['GET /photo/:id/full']]);
+  const killed = summarize([...calm, tailEvent('GET', `${SITE}/photo/REDACTED/full`, 1, 'exceededCpu')], { expect });
+  assert.equal(killed.verdict, 'fail');
+  assert.deepEqual(rowOf(killed, 'GET /photo/:id/full').outcomes, { ok: 1, exceededCpu: 1 });
+  const wallOnly = summarize(calm.map((event, i) => (i === 5 ? { ...event, cpuTime: undefined, wallTime: 2 } : event)), { expect });
+  assert.equal(wallOnly.verdict, 'unknown', '不拿 wallTime 代替 CPU 時間');
+
+  // 命令列：結束代碼也一樣（1＝達到上限、0＝通過、2＝無法判定）
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cpu-report-redacted-'));
+  try {
+    const run = (events, args = ['--expect', 'visitor']) => {
+      const file = path.join(dir, `events-${Math.random().toString(16).slice(2)}.json`);
+      writeFileSync(file, events.map((event) => JSON.stringify(event, null, 2)).join('\n'));
+      const result = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'cpu_report.mjs'), file, ...args], { encoding: 'utf8' });
+      return { code: result.status, out: result.stdout };
+    };
+    const real = run(production);
+    assert.equal(real.code, 1);
+    assert.match(real.out, /POST \/login\s+1／1\s+11／11／11\s+✖ 達到或超過上限/);
+    assert.ok(!real.out.includes('REDACTED') && !real.out.includes('還沒量到'));
+    assert.equal(run(withLogin(9)).code, 0);
+    assert.equal(run(calm.filter((event) => !String(operationOf(event)).startsWith('GET /photo/'))).code, 2, '照片的兩種操作都沒有量到');
+    assert.equal(run([...calm.filter((event) => !String(operationOf(event)).startsWith('GET /photo/')), tailEvent('GET', `${SITE}/photo/REDACTED/other`, 1), tailEvent('GET', `${SITE}/photos/REDACTED/thumb`, 1)]).code, 2, '別的路徑不能代替');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('cpu_report：隨機組合的事件（有的缺數值、有的超限、有的被平台中止），判定都和「照規則逐筆算」的結果一致', () => {
   // 固定種子的亂數：每次執行產生同一批資料
   let seed = 20261115;
