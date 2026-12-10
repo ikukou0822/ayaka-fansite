@@ -565,6 +565,13 @@ TEAM=<團隊名稱>.cloudflareaccess.com
 
   2026-12-10 第一次對正式環境的輸出執行（訪客端）：`cpuTime`、結束狀態與請求的方法、網址都讀得到。同一次也發現 `wrangler tail` 會把網址裡的照片編號顯示成字面上的 `REDACTED`，當時的腳本認不得，把縮圖與原圖列成別的操作、並回報「還沒量到」。現在 `/photo/REDACTED/thumb` 與 `/photo/REDACTED/full` 這兩種路徑（要整個路徑一模一樣）會算成照片的兩種操作；其他帶 `REDACTED` 的路徑照原樣列出，不會被當成照片。上限、缺值與缺操作的判定都沒有改。管理端的輸出還沒有用這支腳本量過。
 
+  **留下逐筆紀錄（選用）**：加上 `--records <檔名>`，報告印完之後會另外把每一筆列入統計的請求寫成一行 JSON——第幾筆、操作名稱（和報告上同一個）、CPU 毫秒、結束狀態、回應的狀態碼、時間。裡面沒有網址、網址參數、編號、標頭與記錄內容。指定的檔案已經存在時不會開始量、也不會覆蓋（每一次量測用新的檔名，先前的紀錄要留著）。請放在 repo 以外（例如家目錄），不要提交。之後可以拿這個檔案離線重算，報告與判定和當時的一樣：
+  ```bash
+  npx wrangler tail ayaka-room --format json | node scripts/cpu_report.mjs --expect visitor --records ~/room-cpu-visitor-1.jsonl
+  node scripts/cpu_report.mjs ~/room-cpu-visitor-1.jsonl --expect visitor
+  ```
+  2026-12-10 第一次量測時還沒有這個選項，那一次只留下統計表，沒有逐筆紀錄。
+
 要量的操作：登入、開專區頁面、縮圖、原圖、送出回覆、登出（訪客端）；開管理頁、上傳照片、產生密碼（管理端）。**最可能接近上限的是上傳照片**：要解析幾 MB 的表單、再把 JPEG 走過一遍。Cloudflare 的文件說一般的 Worker 平均約 2.2 ms，處理驗證或解析大量資料的通常是 10–20 ms。本機粗估，清理一張 3.7 MB 的 JPEG 大約 5 ms（不含解析表單；不同機器不能直接比）。如果正式環境量到上傳超過上限，可以先把上傳的尺寸或品質調低（`admin/client/admin.js` 的 2000 與 0.88），或改用付費方案。
 
 ## 日常操作

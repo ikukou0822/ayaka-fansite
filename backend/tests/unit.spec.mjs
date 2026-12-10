@@ -1,7 +1,7 @@
 // 單元測試：不需要啟動任何服務。node --test tests/unit.spec.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +18,10 @@ import { requireAdmin, AccessError } from '../admin/src/access.js';
 import { STATIC_FILES } from '../admin/src/static.generated.js';
 import visitorWorker from '../visitor/src/index.js';
 import adminWorker from '../admin/src/index.js';
-import { parseEvents, operationOf, summarize, formatReport, validCpu, validLimit, UNREADABLE_URL, OTHER_EVENT, MAIN_OPERATIONS } from '../scripts/cpu_report.mjs';
+import {
+  parseEvents, operationOf, summarize, formatReport, validCpu, validLimit, UNREADABLE_URL, OTHER_EVENT, MAIN_OPERATIONS,
+  toRecords, outcomeOf, displayPath, RECORD_VERSION, UNREADABLE_RECORD,
+} from '../scripts/cpu_report.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = (name) => new Uint8Array(readFileSync(path.join(ROOT, 'tests', 'fixtures', name)));
@@ -1246,6 +1249,219 @@ test('cpu_report：照 2026-12-10 正式環境那一次的形狀（照片編號�
     assert.equal(run(withLogin(9)).code, 0);
     assert.equal(run(calm.filter((event) => !String(operationOf(event)).startsWith('GET /photo/'))).code, 2, '照片的兩種操作都沒有量到');
     assert.equal(run([...calm.filter((event) => !String(operationOf(event)).startsWith('GET /photo/')), tailEvent('GET', `${SITE}/photo/REDACTED/other`, 1), tailEvent('GET', `${SITE}/photos/REDACTED/thumb`, 1)]).code, 2, '別的路徑不能代替');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('cpu_report --records：逐筆紀錄是去識別的（沒有網址、參數、編號、標頭、記錄內容），每一筆列入統計的請求都在、順序不變', () => {
+  const id = 'ab'.repeat(16), other = 'cd'.repeat(16);
+  const events = [
+    tailEvent('GET', `${SITE}/?lang=zh&secret=should-not-appear`, 3, 'ok', { wallTime: 41, eventTimestamp: 1765335900000 }),
+    { ...tailEvent('POST', `${SITE}/login`, 11, 'ok', { wallTime: 187, eventTimestamp: 1765335912345 }), event: { request: { method: 'POST', url: `${SITE}/login`, headers: { cookie: 'REDACTED' } }, response: { status: 303 } } },
+    tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 2, 'ok', { wallTime: 60 }),
+    tailEvent('GET', `${SITE}/photo/${id}/full?v=${other}`, undefined, 'ok', { wallTime: 75 }),          // 沒有 CPU 數值
+    tailEvent('POST', `${SITE}/reply`, '5', 'exception'),                                                 // CPU 數值不是數字
+    { outcome: 'ok', event: { cron: '* * * * *' }, cpuTime: 1 },                                          // 不是請求：不列入
+    { outcome: 'exceededCpu', event: null, cpuTime: 30 },                                                 // 不是請求、但被平台中止：列入
+    { outcome: 'ok\n<b>x</b>', event: { request: { method: 'GET', url: 'not a url' }, response: { status: 9999 } }, cpuTime: 1, wallTime: -4, eventTimestamp: 'yesterday' },
+  ];
+  const records = toRecords(events);
+  assert.deepEqual(records, [
+    { record: 1, seq: 1, operation: 'GET /', cpuTime: 3, outcome: 'ok', status: 200, eventTimestamp: 1765335900000 },
+    { record: 1, seq: 2, operation: 'POST /login', cpuTime: 11, outcome: 'ok', status: 303, eventTimestamp: 1765335912345 },
+    { record: 1, seq: 3, operation: 'GET /photo/:id/thumb', cpuTime: 2, outcome: 'ok', status: 200, eventTimestamp: 1 },
+    { record: 1, seq: 4, operation: 'GET /photo/:id/full', cpuTime: null, outcome: 'ok', status: 200, eventTimestamp: 1 },
+    { record: 1, seq: 5, operation: 'POST /reply', cpuTime: null, outcome: 'exception', status: 200, eventTimestamp: 1 },
+    { record: 1, seq: 6, operation: OTHER_EVENT, cpuTime: 30, outcome: 'exceededCpu', status: null, eventTimestamp: null },
+    { record: 1, seq: 7, operation: `GET ${UNREADABLE_URL}`, cpuTime: 1, outcome: 'unknown', status: null, eventTimestamp: null },
+  ]);
+  assert.equal(RECORD_VERSION, 1);
+  // 每一筆只有這七個欄位（沒有 wallTime：經過的時間不是 CPU 時間，這支腳本不讀它）；整份紀錄裡沒有任何可以認出網址、照片、登入或內容的東西
+  for (const record of records) { assert.deepEqual(Object.keys(record), ['record', 'seq', 'operation', 'cpuTime', 'outcome', 'status', 'eventTimestamp']); }
+  const written = records.map((record) => JSON.stringify(record)).join('\n');
+  for (const leak of ['should-not-appear', 'lang=zh', 'REDACTED', 'cookie', 'login_ok', id, other, 'example.workers.dev', 'ayaka-room', 'https://', '<b>', 'not a url', 'yesterday', 'wallTime', '187']) {
+    assert.ok(!written.includes(leak), `逐筆紀錄裡不應該有 ${leak}`);
+  }
+  assert.equal(outcomeOf({ outcome: 'ok' }), 'ok');
+  for (const odd of [{}, null, { outcome: 5 }, { outcome: 'ok ' }, { outcome: 'a'.repeat(41) }]) { assert.equal(outcomeOf(odd), 'unknown'); }
+  assert.deepEqual(toRecords([]), []);
+});
+
+test('cpu_report --records：把逐筆紀錄讀回來重算，報告與判定和原本的一模一樣；紀錄被改壞的那一筆照樣算一筆', () => {
+  const sameSummary = (events, options, label) => {
+    const original = summarize(events, options);
+    const text = toRecords(events).map((record) => JSON.stringify(record)).join('\n');
+    const replayed = summarize(parseEvents(text), options);
+    assert.deepEqual(replayed, original, label);
+    assert.equal(formatReport(replayed, options.limitMs || 10, { expectLabel: '訪客端' }), formatReport(original, options.limitMs || 10, { expectLabel: '訪客端' }), label);
+    // 再存一次、再讀一次，還是一樣（順序重新編號，內容不變）
+    assert.deepEqual(toRecords(parseEvents(text)), toRecords(events), label);
+    return original;
+  };
+  // 照 2026-12-10 那一次統計表的形狀：登入 11 ms，重算之後仍然是沒通過
+  const production = [
+    tailEvent('GET', `${SITE}/`, 0), tailEvent('GET', `${SITE}/`, 1), tailEvent('GET', `${SITE}/`, 3),
+    tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 2), tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 3), tailEvent('GET', `${SITE}/photo/REDACTED/full`, 2),
+    tailEvent('POST', `${SITE}/login`, 11), tailEvent('POST', `${SITE}/logout`, 2), tailEvent('POST', `${SITE}/reply`, 5),
+  ];
+  const replay = sameSummary(production, { expect: MAIN_OPERATIONS.visitor }, '2026-12-10 的形狀');
+  assert.deepEqual([replay.verdict, replay.uncovered, rowOf(replay, 'POST /login').max], ['fail', [], 11]);
+
+  // 固定種子的亂數：各種缺值、超限、被中止、不是請求的事件、讀不出來的網址
+  let seed = 20261210;
+  const next = () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const pick = (list) => list[Math.floor(next() * list.length)];
+  const id = 'ab'.repeat(16);
+  const urls = [
+    `${SITE}/`, `${SITE}/login`, `${SITE}/reply`, `${SITE}/photo/${id}/thumb`, `${SITE}/photo/REDACTED/full`, `${SITE}/photo/REDACTED/other`, `${SITE}/photo/:id/thumb`, 'not a url',
+    // 很長的路徑、中文與空白（網址會把它們編碼）、奇怪的符號：存下來再讀回來，名稱要一模一樣
+    `${SITE}/${'a'.repeat(3000)}`, `${SITE}/照片/測試 頁?x=1`, `${SITE}/a%0Ab/%7F/~!$&'()*+,;=@[]|^\`{}<>"x`, `${SITE}//double//slash/`, `${SITE}/%E2%80%A8line`,
+    // 不是 http 的網址（正式環境不會有，但讀得出來的就照樣算）：路徑裡可能留著空白
+    'mailto:a b', 'data:text/plain,hi there\u2028x', 'about:blank', 'file:///etc/x y', 'x:\u0001\u007f\u00e9 q',
+  ];
+  const methods = { [`${SITE}/login`]: 'POST', [`${SITE}/reply`]: 'POST', [`${SITE}//double//slash/`]: 'delete', [`${SITE}/%E2%80%A8line`]: 'P0ST-x' };
+  const cpuValues = [0, 1, 3, 9, 9.99, 10, 10.5, 25, undefined, null, -1, '5', NaN, Infinity];
+  const outcomes = ['ok', 'ok', 'ok', 'exception', 'canceled', 'exceededCpu', 'not valid!'];
+  const seen = { pass: 0, fail: 0, unknown: 0 };
+  for (let round = 0; round < 1500; round++) {
+    const events = [];
+    for (let i = Math.floor(next() * 8); i > 0; i--) {
+      if (next() < 0.1) { events.push({ outcome: pick(['ok', 'exceededCpu']), event: pick([null, { cron: '* * * * *' }]), cpuTime: pick(cpuValues) }); continue; }
+      const url = pick(urls), clean = round % 3 === 0;
+      events.push(tailEvent(methods[url] || 'GET', url, clean ? pick([0, 1, 3, 4]) : pick(cpuValues), clean ? 'ok' : pick(outcomes), next() < 0.5 ? { wallTime: Math.floor(next() * 300) } : {}));
+    }
+    const options = { limitMs: pick([10, 10, 5, 30]), expect: pick([[], MAIN_OPERATIONS.visitor]) };
+    seen[sameSummary(events, options, `round ${round}`).verdict] += 1;
+  }
+  assert.ok(seen.pass >= 30 && seen.fail >= 200 && seen.unknown >= 200, JSON.stringify(seen));
+
+  // 紀錄被人改壞：操作名稱不是合理的文字 → 照樣算一筆，歸在「讀不出來」；CPU 數值不合格 → 缺值（無法判定）
+  const record = (operation, cpuTime, extra = {}) => ({ record: 1, seq: 1, operation, cpuTime, outcome: 'ok', status: 200, eventTimestamp: null, ...extra });
+  const badNames = [
+    undefined, null, '', 5, ['GET /'], { name: 'GET /' },
+    'GET /\n✔ 收到的 1 筆請求都有 CPU 數值', 'GET /\r', 'GET /\t', 'GET /\u2028x', 'GET /\u202Ex', 'GET /照片', 'GET /\u007f',     // 換行、定位字元、別種文字
+    'GET /\u0000', 'GET /\u001b[2K', 'GET /\u0085', 'GET /\u00a0', 'GET /é', 'GET /✔',
+    'GET', '/login', ' GET /', 'get /', 'GET\t/', 'TOOLONGMETHOD /', 'G3T /', 'GET-X /', `get ${UNREADABLE_URL}`, `${UNREADABLE_URL}`, ` ${UNREADABLE_URL}`,
+    `GET ${UNREADABLE_URL} `, `${OTHER_EVENT} `, `GET ${OTHER_EVENT}`, `${UNREADABLE_RECORD}x`,
+  ];
+  for (const bad of badNames) { assert.equal(operationOf(record(bad, 1)), UNREADABLE_RECORD, JSON.stringify(bad)); }
+  for (const good of ['GET /', 'POST /login', 'GET /photo/:id/thumb', 'GET /photo/%3Aid/thumb', `GET /${'a'.repeat(3000)}`, 'DELETE //double//slash/', 'GET a b', 'GET ', `GET ${UNREADABLE_URL}`, `POST ${UNREADABLE_URL}`, OTHER_EVENT, UNREADABLE_RECORD]) {
+    assert.equal(operationOf(record(good, 1)), good, good.slice(0, 40));
+  }
+  // 被改壞的名稱不會被印成報告裡的一行假結果
+  const forged = formatReport(summarize([record('GET /\n✔ 收到的 1 筆請求都有 CPU 數值，而且都在 10 ms 以內。', 50)]), 10);
+  assert.ok(!/^✔/m.test(forged), forged);
+  assert.match(forged, /✖/);
+  const tampered = summarize([record('POST /login', 3), record(null, 2), record('GET /', '1')], {});
+  assert.deepEqual([tampered.total, tampered.measured, tampered.missing, tampered.verdict], [3, 2, 1, 'unknown']);
+  assert.ok(rowOf(tampered, UNREADABLE_RECORD));
+  // 版本不對的物件不是紀錄：沒有請求的資料，所以不列入
+  assert.equal(summarize([{ ...record('POST /login', 50), record: 2 }]).verdict, 'unknown');
+  assert.equal(summarize([{ ...record('POST /login', 50), record: 2 }]).total, 0);
+  // 紀錄裡的 11 ms 一樣是沒通過；紀錄裡被平台中止的也是
+  assert.equal(summarize([record('POST /login', 11)]).verdict, 'fail');
+  assert.equal(summarize([record('POST /login', 2, { outcome: 'exceededCpu' })]).verdict, 'fail');
+});
+
+test('cpu_report：印在畫面上的檔案位置，家目錄的部分寫成 ~', () => {
+  assert.equal(displayPath('/Users/someone/room-cpu-1.jsonl', '/Users/someone'), '~/room-cpu-1.jsonl');
+  assert.equal(displayPath('/Users/someone/a/b.jsonl', '/Users/someone'), '~/a/b.jsonl');
+  assert.equal(displayPath('/Users/someone', '/Users/someone'), '~');
+  // 不在家目錄底下的照原樣；名字只是開頭一樣的別的資料夾不算
+  assert.equal(displayPath('/tmp/x.jsonl', '/Users/someone'), '/tmp/x.jsonl');
+  assert.equal(displayPath('/Users/someone-else/x.jsonl', '/Users/someone'), '/Users/someone-else/x.jsonl');
+  assert.equal(displayPath('relative/x.jsonl', '/Users/someone'), 'relative/x.jsonl');
+  // 家目錄讀不到、或是根目錄時，不做替換
+  assert.equal(displayPath('/tmp/x.jsonl', ''), '/tmp/x.jsonl');
+  assert.equal(displayPath('/tmp/x.jsonl', '/'), '/tmp/x.jsonl');
+});
+
+test('cpu_report --records：命令列——寫到指定的檔案；檔案已經存在就不開始、不覆蓋；之後可以拿那個檔案重算', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cpu-report-records-'));
+  try {
+    const script = path.join(ROOT, 'scripts', 'cpu_report.mjs');
+    const production = [
+      tailEvent('GET', `${SITE}/`, 3, 'ok', { wallTime: 20 }), tailEvent('POST', `${SITE}/login?x=should-not-appear`, 11, 'ok', { wallTime: 190 }),
+      tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 2), tailEvent('GET', `${SITE}/photo/REDACTED/full`, 2), tailEvent('POST', `${SITE}/reply`, 5),
+    ];
+    const input = path.join(dir, 'tail.json');
+    writeFileSync(input, production.map((event) => JSON.stringify(event, null, 2)).join('\n'));
+    const out = path.join(dir, 'records.jsonl');
+    const run = (args, options = {}) => { const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', ...options }); return { code: result.status, out: result.stdout, err: result.stderr }; };
+
+    // 從檔案讀、寫出紀錄
+    const first = run([input, '--expect', 'visitor', '--records', out]);
+    assert.equal(first.code, 1, '登入 11 ms：沒通過（結束代碼不因為寫了紀錄而改變）');
+    assert.match(first.out, /POST \/login\s+1／1\s+11／11／11\s+✖ 達到或超過上限/);
+    assert.match(first.out, /去識別的逐筆紀錄：5 筆，寫到 /);
+    const saved = readFileSync(out, 'utf8');
+    assert.equal(saved.trim().split('\n').length, 5);
+    assert.deepEqual(saved.trim().split('\n').map((line) => JSON.parse(line)).map((r) => [r.seq, r.operation, r.cpuTime, r.outcome, r.status]), [
+      [1, 'GET /', 3, 'ok', 200], [2, 'POST /login', 11, 'ok', 200], [3, 'GET /photo/:id/thumb', 2, 'ok', 200], [4, 'GET /photo/:id/full', 2, 'ok', 200], [5, 'POST /reply', 5, 'ok', 200],
+    ]);
+    for (const leak of ['should-not-appear', 'REDACTED', 'example.workers.dev', 'login_ok', 'cookie', 'wallTime', '190']) { assert.ok(!saved.includes(leak), `紀錄檔裡不應該有 ${leak}`); }
+    assert.equal(statSync(out).mode & 0o077, 0, '紀錄檔只有自己讀得到');
+
+    // 拿紀錄檔重算：報告的表格與判定一樣
+    const replay = run([out, '--expect', 'visitor']);
+    assert.equal(replay.code, 1);
+    assert.equal(replay.out.trimEnd(), first.out.slice(0, first.out.indexOf('\n去識別的逐筆紀錄')).trimEnd());
+    // 從管線讀也可以（wrangler tail 就是這樣接的）
+    const piped = run(['--expect', 'visitor', '--records', path.join(dir, 'piped.jsonl')], { input: readFileSync(input, 'utf8') });
+    assert.equal(piped.code, 1);
+    assert.equal(readFileSync(path.join(dir, 'piped.jsonl'), 'utf8'), saved);
+
+    // 檔案已經存在：不開始、不覆蓋、不印報告
+    const again = run([input, '--records', out]);
+    assert.equal(again.code, 64);
+    assert.match(again.err, /已經存在，不會覆蓋/);
+    assert.ok(!again.out.includes('✔') && !again.out.includes('✖'));
+    assert.equal(readFileSync(out, 'utf8'), saved, '原本的紀錄沒有被動到');
+    // 檔名沒寫、資料夾不存在：一樣不開始
+    for (const args of [['--records'], ['--records', '--expect', 'visitor'], ['--records', path.join(dir, 'no-such-folder', 'x.jsonl')]]) {
+      const bad = run([input, ...args]);
+      assert.equal(bad.code, 64, args.join(' '));
+      assert.match(bad.err, /用法/);
+      assert.equal(bad.out, '');
+    }
+    // 沒有 --records 時不寫任何檔案（在一個空的工作目錄裡跑，跑完還是空的），輸出和原本一樣
+    const emptyCwd = path.join(dir, 'cwd');
+    mkdirSync(emptyCwd);
+    const before = readdirSync(dir).sort();
+    for (const options of [{ cwd: emptyCwd }, { cwd: emptyCwd, input: readFileSync(input, 'utf8') }]) {
+      const plain = run(options.input ? ['--expect', 'visitor'] : [input, '--expect', 'visitor'], options);
+      assert.equal(plain.code, 1);
+      assert.ok(!plain.out.includes('逐筆紀錄'));
+      assert.equal(plain.out.trimEnd(), replay.out.trimEnd());
+    }
+    assert.deepEqual(readdirSync(emptyCwd), []);
+    assert.deepEqual(readdirSync(dir).sort(), before);
+    // 檔名寫相對路徑時，寫在執行當下的目錄
+    assert.equal(run([input, '--records', 'here.jsonl'], { cwd: emptyCwd }).code, 1);
+    assert.equal(readFileSync(path.join(emptyCwd, 'here.jsonl'), 'utf8'), saved);
+    // 沒有請求的時候：寫出空的紀錄檔，判定照舊是無法判定
+    const empty = run(['--records', path.join(dir, 'empty.jsonl')], { input: 'nothing here' });
+    assert.equal(empty.code, 2);
+    assert.equal(readFileSync(path.join(dir, 'empty.jsonl'), 'utf8'), '');
+    // 寫不進去（這裡用一個指向不存在位置的連結：不會順著連結寫到別的地方）：報告照印、結束代碼照舊，並且說明這一次沒有留下紀錄
+    symlinkSync(path.join(dir, 'elsewhere.jsonl'), path.join(dir, 'link.jsonl'));
+    const blocked = run([input, '--expect', 'visitor', '--records', path.join(dir, 'link.jsonl')]);
+    assert.equal(blocked.code, 1);
+    assert.equal(blocked.out.trimEnd(), replay.out.trimEnd());
+    assert.match(blocked.err, /逐筆紀錄沒有寫成功（EEXIST）.*這一次沒有留下逐筆紀錄/);
+    assert.ok(!existsSync(path.join(dir, 'elsewhere.jsonl')));
+    // 畫面上的檔案位置：家目錄的部分寫成 ~，不帶使用者名稱
+    const home = path.join(dir, 'home', 'someone');
+    mkdirSync(home, { recursive: true });
+    const env = { ...process.env, HOME: home };
+    const shown = run([input, '--records', path.join(home, 'room-cpu-1.jsonl')], { env });
+    assert.match(shown.out, /寫到 ~\/room-cpu-1\.jsonl（/);
+    assert.ok(!shown.out.includes('someone') && !shown.err.includes('someone'));
+    const exists = run([input, '--records', path.join(home, 'room-cpu-1.jsonl')], { env });
+    assert.equal(exists.code, 64);
+    assert.match(exists.err, /已經存在，不會覆蓋：~\/room-cpu-1\.jsonl/);
+    const noFolder = run([input, '--records', path.join(home, 'missing', 'x.jsonl')], { env });
+    assert.match(noFolder.err, /資料夾不存在：~\/missing/);
+    assert.ok(!exists.err.includes('someone') && !noFolder.err.includes('someone'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

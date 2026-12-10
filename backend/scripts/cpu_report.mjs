@@ -8,6 +8,10 @@
 //   --expect visitor｜admin   驗收時請加：要求那個 Worker 的每一種主要操作（MAIN_OPERATIONS）都至少有一筆有效的量測，
 //                             有哪一種還沒量到，結果就是「無法判定」。不加的話，報告只涵蓋「這一次剛好量到的請求」
 //   --limit <毫秒>            上限，預設 10（免費方案）
+//   --records <檔名>          另外把「去識別的逐筆紀錄」寫成檔案（一行一筆 JSON）：第幾筆、操作名稱、CPU 毫秒、
+//                             結束狀態、回應的狀態碼、時間。沒有網址、參數、編號、標頭、記錄內容。
+//                             檔案已經存在時不會覆蓋（直接結束，不開始量）。請放在 repo 以外，例如家目錄。
+//   之後可以把這個檔案當成輸入重算：node scripts/cpu_report.mjs <檔名> --expect visitor
 //
 // 為什麼要看：Workers 免費方案每一次請求的 CPU 時間上限是 10 ms，超過的請求會直接失敗。
 // 本機測不出正式環境的數字，所以正式照片匯入之前要在正式環境量一次（見 ACCEPTANCE.md）。
@@ -32,7 +36,9 @@
 //           2 = 無法判定（沒有收到請求、有請求缺少有效的 CPU 數值，或加了 --expect 而有主要操作還沒量到）；
 //           64 = 參數不對。
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** 從一段文字裡取出所有的 JSON 物件（一行一個、或排版成多行的都可以）；夾在中間的其他文字會被略過 */
@@ -63,6 +69,31 @@ export const UNREADABLE_URL = '（網址讀不出來）';
 /** 不是 HTTP 請求、卻被平台以「超過 CPU 上限」中止的事件歸在這裡（不可以因為認不出是哪個操作就不算） */
 export const OTHER_EVENT = '（不是 HTTP 請求的事件）';
 
+/** --records 寫出來的逐筆紀錄的版本。紀錄可以再當成輸入讀回來重算 */
+export const RECORD_VERSION = 1;
+/** 讀回來的紀錄裡，操作名稱不是合理的文字時歸在這裡（照樣算一筆） */
+export const UNREADABLE_RECORD = '（紀錄裡的操作名稱讀不出來）';
+const isRecord = (event) => !!event && typeof event === 'object' && event.record === RECORD_VERSION;
+
+/**
+ * 之前用 --records 存下來的紀錄：操作名稱已經整理過，照用。
+ * 只接受這支腳本自己寫得出來的樣子：「方法 路徑」（方法只有大寫英文字母；路徑經過網址的編碼，所以只會有可以印出來的
+ * 英數、符號與空白），或是上面那幾個固定的名稱。其他的（不是文字、空的、夾了換行或別種文字——例如檔案被人改過）
+ * 照樣算一筆，歸在「讀不出來」。
+ */
+function recordOperation(name) {
+  if (typeof name !== 'string') { return UNREADABLE_RECORD; }
+  if (name === OTHER_EVENT || name === UNREADABLE_RECORD) { return name; }
+  const unreadableUrl = ` ${UNREADABLE_URL}`;
+  if (name.endsWith(unreadableUrl) && /^[A-Z]{1,10}$/.test(name.slice(0, -unreadableUrl.length))) { return name; }
+  return /^[A-Z]{1,10} [\x20-\x7e]*$/.test(name) ? name : UNREADABLE_RECORD;
+}
+
+/** 結束狀態只接受英文字母；其他的（沒有這個欄位、夾了別的字）一律記成 unknown */
+export function outcomeOf(event) {
+  return event && typeof event.outcome === 'string' && /^[A-Za-z]{1,40}$/.test(event.outcome) ? event.outcome : 'unknown';
+}
+
 /** 驗收時每一種都要量到的操作（ACCEPTANCE.md 的 B-4）。用 --expect visitor／admin 指定要核對哪一組 */
 export const MAIN_OPERATIONS = {
   visitor: ['POST /login', 'GET /', 'GET /photo/:id/thumb', 'GET /photo/:id/full', 'POST /reply'],
@@ -84,6 +115,7 @@ const REDACTED_PHOTO = /^\/photo\/REDACTED\/(thumb|full)$/;
  * 路徑裡原本就寫著的冒號先換成 %3A，所以有人直接要 /photo/:id/thumb 這種網址時，不會被當成照片的操作。
  */
 export function operationOf(event) {
+  if (isRecord(event)) { return recordOperation(event.operation); }
   const request = event && event.event && event.event.request;
   if (!request || typeof request !== 'object') { return null; }
   const method = String(request.method || 'GET').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'GET';
@@ -122,7 +154,7 @@ export function summarize(events, { limitMs = 10, expect = [] } = {}) {
     return groups.get(operation);
   };
   for (const event of events) {
-    const outcome = event && typeof event.outcome === 'string' && /^[A-Za-z]{1,40}$/.test(event.outcome) ? event.outcome : 'unknown';
+    const outcome = outcomeOf(event);
     let operation = operationOf(event);
     if (!operation) {
       // 不是 HTTP 請求的事件不列入；但被平台以「超過 CPU 上限」中止的，不管是什麼事件都要算
@@ -154,6 +186,44 @@ export function summarize(events, { limitMs = 10, expect = [] } = {}) {
   const uncovered = rows.filter((row) => row.expected && row.measured === 0).map((row) => row.operation);
   const verdict = rows.some((row) => row.status === 'fail') ? 'fail' : (total === 0 || missing > 0 || uncovered.length > 0 ? 'unknown' : 'pass');
   return { rows, verdict, total, measured, missing, uncovered };
+}
+
+/**
+ * 去識別的逐筆紀錄：每一筆列入統計的請求一筆，照收到的順序。
+ * 欄位：record（版本）、seq（第幾筆）、operation（和報告上同一個名稱：方法＋路徑，編號已經換成 :id）、
+ * cpuTime（CPU 毫秒）、outcome（結束狀態）、status（回應的狀態碼）、eventTimestamp（時間，毫秒）。
+ * 數值不合格或沒有的欄位寫成 null。
+ * 不含：網址、網址參數、照片或回覆的編號、標頭與 cookie、記錄內容、Worker 的名稱；也不含從開始到結束經過的時間
+ * （那不是 CPU 時間，這支腳本一律不讀它）。
+ * 列入與不列入的規則和 summarize 一樣，所以拿這些紀錄再算一次，結果和原本的相同。
+ */
+export function toRecords(events) {
+  const records = [];
+  for (const event of events) {
+    const outcome = outcomeOf(event);
+    let operation = operationOf(event);
+    if (!operation) {
+      if (outcome !== 'exceededCpu') { continue; }
+      operation = OTHER_EVENT;
+    }
+    const response = event && event.event && event.event.response;
+    const status = isRecord(event) ? event.status : (response && response.status);
+    records.push({
+      record: RECORD_VERSION, seq: records.length + 1, operation,
+      cpuTime: validCpu(event.cpuTime) ? event.cpuTime : null,
+      outcome,
+      status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+      eventTimestamp: validCpu(event.eventTimestamp) ? event.eventTimestamp : null,
+    });
+  }
+  return records;
+}
+
+/** 印在畫面上的檔案位置：家目錄的部分寫成 ~（輸出常常會被整段貼給別人看，不需要帶著電腦的使用者名稱） */
+export function displayPath(file, home = os.homedir()) {
+  const full = path.resolve(file);
+  if (home && home !== path.sep && (full === home || full.startsWith(home + path.sep))) { return `~${full.slice(home.length)}`; }
+  return file;
 }
 
 /** 文字在終端機上佔幾格（中日文與全形符號算兩格），排版對齊用 */
@@ -214,7 +284,7 @@ export function formatReport({ rows, verdict, total, measured, missing, uncovere
 async function main() {
   const args = process.argv.slice(2);
   const usage = (message) => {
-    console.error(`${message}\n用法：npx wrangler tail <Worker 名稱> --format json | node scripts/cpu_report.mjs [--expect visitor|admin] [--limit <毫秒>]\n　　　node scripts/cpu_report.mjs <檔名> [--expect visitor|admin] [--limit <毫秒>]`);
+    console.error(`${message}\n用法：npx wrangler tail <Worker 名稱> --format json | node scripts/cpu_report.mjs [--expect visitor|admin] [--limit <毫秒>] [--records <檔名>]\n　　　node scripts/cpu_report.mjs <檔名> [--expect visitor|admin] [--limit <毫秒>] [--records <檔名>]`);
     process.exit(64);
   };
   const limitAt = args.indexOf('--limit');
@@ -232,14 +302,35 @@ async function main() {
     expect = MAIN_OPERATIONS[which];
     expectLabel = which === 'visitor' ? '訪客端' : '管理端';
   }
-  const valueOf = new Set([limitAt, expectAt].filter((at) => at >= 0).map((at) => at + 1));     // 這些位置是參數的值，不是檔名
-  const unknownFlag = args.find((value, i) => value.startsWith('--') && value !== '--limit' && value !== '--expect' && !valueOf.has(i));
+  // --records：逐筆紀錄要寫到哪裡。開始讀輸入之前就先檢查（量到一半才發現寫不進去，那一次就白量了）
+  const recordsAt = args.indexOf('--records');
+  let recordsFile = null;
+  if (recordsAt >= 0) {
+    recordsFile = args[recordsAt + 1];
+    if (!recordsFile || recordsFile.startsWith('--')) { usage('--records 後面要寫檔名。'); }
+    if (existsSync(recordsFile)) { usage(`--records 指定的檔案已經存在，不會覆蓋：${displayPath(recordsFile)}\n請換一個檔名（先前量到的紀錄要留著）。`); }
+    const folder = path.dirname(path.resolve(recordsFile));
+    if (!existsSync(folder) || !statSync(folder).isDirectory()) { usage(`--records 指定的資料夾不存在：${displayPath(folder)}`); }
+  }
+  const valueOf = new Set([limitAt, expectAt, recordsAt].filter((at) => at >= 0).map((at) => at + 1));     // 這些位置是參數的值，不是檔名
+  const unknownFlag = args.find((value, i) => value.startsWith('--') && value !== '--limit' && value !== '--expect' && value !== '--records' && !valueOf.has(i));
   if (unknownFlag) { usage(`不認得的參數：${unknownFlag}`); }
   const file = args.find((value, i) => !value.startsWith('--') && !valueOf.has(i));
   let text = '';
   if (file) { text = readFileSync(file, 'utf8'); } else { for await (const chunk of process.stdin) { text += chunk; } }
-  const summary = summarize(parseEvents(text), { limitMs, expect });
+  const events = parseEvents(text);
+  const summary = summarize(events, { limitMs, expect });
   console.log(formatReport(summary, limitMs, { expectLabel }));
+  if (recordsFile) {
+    const records = toRecords(events);
+    try {
+      // wx：檔案已經存在就失敗，不覆蓋
+      writeFileSync(recordsFile, records.map((record) => JSON.stringify(record)).join('\n') + (records.length ? '\n' : ''), { flag: 'wx', mode: 0o600 });
+      console.log(`\n去識別的逐筆紀錄：${records.length} 筆，寫到 ${displayPath(recordsFile)}（沒有網址、參數、編號、標頭與記錄內容）。這個檔案不要放進 repo。`);
+    } catch (err) {
+      console.error(`\n逐筆紀錄沒有寫成功（${err && err.code ? err.code : '錯誤'}）：${displayPath(recordsFile)}。上面的報告不受影響，但這一次沒有留下逐筆紀錄。`);
+    }
+  }
   process.exit(summary.verdict === 'fail' ? 1 : (summary.verdict === 'unknown' ? 2 : 0));
 }
 
