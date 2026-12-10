@@ -565,7 +565,7 @@ TEAM=<團隊名稱>.cloudflareaccess.com
 
   2026-12-10 第一次對正式環境的輸出執行（訪客端）：`cpuTime`、結束狀態與請求的方法、網址都讀得到。同一次也發現 `wrangler tail` 會把網址裡的照片編號顯示成字面上的 `REDACTED`，當時的腳本認不得，把縮圖與原圖列成別的操作、並回報「還沒量到」。現在 `/photo/REDACTED/thumb` 與 `/photo/REDACTED/full` 這兩種路徑（要整個路徑一模一樣）會算成照片的兩種操作；其他帶 `REDACTED` 的路徑照原樣列出，不會被當成照片。上限、缺值與缺操作的判定都沒有改。管理端的輸出還沒有用這支腳本量過。
 
-  **留下逐筆紀錄（選用）**：加上 `--records <檔名>`，報告印完之後會另外把每一筆列入統計的請求寫成一行 JSON——第幾筆、操作名稱（和報告上同一個）、CPU 毫秒、結束狀態、回應的狀態碼、時間。裡面沒有網址、網址參數、編號、標頭與記錄內容。指定的檔案已經存在時不會開始量、也不會覆蓋（每一次量測用新的檔名，先前的紀錄要留著）。請放在 repo 以外（例如家目錄），不要提交。之後可以拿這個檔案離線重算，報告與判定和當時的一樣：
+  **留下逐筆紀錄（選用）**：加上 `--records <檔名>`，報告印完之後會另外把每一筆列入統計的請求寫成一行 JSON——第幾筆、操作名稱（和報告上同一個）、CPU 毫秒、經過的毫秒（`wallTime`）、結束狀態、回應的狀態碼、時間。裡面沒有網址、網址參數、編號、標頭與記錄內容。`wallTime` 是那一次請求從開始到結束經過的時間，包含等待資料庫與網路，也包含回應送出之後才做完的背景工作（Cloudflare 文件「Workers Trace Events」的 `WallTimeMs`），不是 CPU 時間：只照抄在紀錄裡，讓人對照「用了多少 CPU、前後經過多久」；統計、判定與畫面上的報告都不看它。指定的檔案已經存在時不會開始量、也不會覆蓋（每一次量測用新的檔名，先前的紀錄要留著）。請放在 repo 以外（例如家目錄），不要提交。之後可以拿這個檔案離線重算，報告與判定和當時的一樣：
   ```bash
   npx wrangler tail ayaka-room --format json | node scripts/cpu_report.mjs --expect visitor --records ~/room-cpu-visitor-1.jsonl
   node scripts/cpu_report.mjs ~/room-cpu-visitor-1.jsonl --expect visitor

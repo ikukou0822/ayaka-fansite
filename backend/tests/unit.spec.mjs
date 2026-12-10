@@ -1026,7 +1026,7 @@ test('cpu_report：只要有一筆請求缺少有效的 CPU 數值，整體就�
   assert.deepEqual([sameRow.verdict, rowOf(sameRow, 'POST /photos').status, rowOf(sameRow, 'POST /photos').missing], ['fail', 'fail', 1]);
 });
 
-test('cpu_report：CPU 數值只接受有限、非負的數字；不拿 wallTime 代替；讀不出網址的請求照樣算一筆', () => {
+test('cpu_report：CPU 數值只接受有限、非負的數字；不拿 wallTime 代替（統計與判定完全不看它）；讀不出網址的請求照樣算一筆', () => {
   for (const good of [0, 1, 9.5, 123]) { assert.equal(validCpu(good), true, String(good)); }
   for (const bad of [undefined, null, '5', '', true, false, -1, -0.001, NaN, Infinity, -Infinity, [], {}, [5]]) { assert.equal(validCpu(bad), false, String(bad)); }
   // 每一種不合格的值都會讓那一筆變成「缺值」，整體無法判定
@@ -1044,8 +1044,29 @@ test('cpu_report：CPU 數值只接受有限、非負的數字；不拿 wallTime
   assert.ok(!('wallMax' in wallOnly.rows[0]));
   // wallTime 很大但 cpuTime 在上限以內：通過（比的是 CPU，不是經過的時間）
   assert.equal(summarize([tailEvent('GET', `${SITE}/`, 2, 'ok', { wallTime: 900 })]).verdict, 'pass');
+  // 程式裡唯一讀 wallTime 的地方是逐筆紀錄（toRecords）裡照抄的那一行；統計、判定、報告的文字都沒有碰它
   const code = noComments(source('scripts/cpu_report.mjs'));
-  assert.ok(!code.includes('wallTime'), '程式裡完全沒有讀 wallTime');
+  const wallLines = code.split('\n').filter((line) => line.includes('wallTime'));
+  assert.deepEqual(wallLines.map((line) => line.trim()), ['wallTime: validCpu(event.wallTime) ? event.wallTime : null,']);
+  const bodyOf = (name) => { const from = code.indexOf(`function ${name}(`); assert.ok(from >= 0, name); return code.slice(from, code.indexOf('\n}\n', from)); };
+  assert.ok(bodyOf('toRecords').includes('wallTime'));
+  for (const name of ['summarize', 'formatReport', 'operationOf', 'recordOperation', 'outcomeOf', 'validCpu', 'main']) { assert.ok(!bodyOf(name).includes('wallTime'), `${name} 不讀 wallTime`); }
+  // 行為上也一樣：把每一筆的 wallTime 拿掉、換成很大或很小或不合格的值，統計、判定與報告的文字都不變
+  const mixed = [
+    tailEvent('GET', `${SITE}/`, 1, 'ok', { wallTime: 40 }), tailEvent('POST', `${SITE}/login`, 9.5, 'ok', { wallTime: 180 }), tailEvent('POST', `${SITE}/reply`, undefined, 'ok', { wallTime: 2 }),
+    tailEvent('GET', `${SITE}/photo/REDACTED/thumb`, 11, 'ok', { wallTime: 1 }), tailEvent('GET', `${SITE}/photo/REDACTED/full`, 3, 'exceededCpu', { wallTime: 30000 }),
+  ];
+  for (const events of [mixed, mixed.slice(0, 2), mixed.slice(0, 3), [mixed[0]], []]) {
+    for (const options of [{}, { expect: MAIN_OPERATIONS.visitor }, { limitMs: 5 }]) {
+      const original = summarize(events, options);
+      for (const wall of [undefined, 0, 0.001, 9, 10, 99999, -5, null, '3', NaN]) {
+        const changed = events.map((event) => { const copy = { ...event }; if (wall === undefined) { delete copy.wallTime; } else { copy.wallTime = wall; } return copy; });
+        const summary = summarize(changed, options);
+        assert.deepEqual(summary, original, `wallTime = ${String(wall)}`);
+        assert.equal(formatReport(summary, options.limitMs || 10), formatReport(original, options.limitMs || 10));
+      }
+    }
+  }
 
   // 是請求、但網址讀不出來：不會被默默略過。它沒有數值的話，一樣讓整體無法判定
   const noUrl = { outcome: 'ok', event: { request: { method: 'post' } } };
@@ -1266,19 +1287,21 @@ test('cpu_report --records：逐筆紀錄是去識別的（沒有網址、參數
   ];
   const records = toRecords(events);
   assert.deepEqual(records, [
-    { record: 1, seq: 1, operation: 'GET /', cpuTime: 3, outcome: 'ok', status: 200, eventTimestamp: 1765335900000 },
-    { record: 1, seq: 2, operation: 'POST /login', cpuTime: 11, outcome: 'ok', status: 303, eventTimestamp: 1765335912345 },
-    { record: 1, seq: 3, operation: 'GET /photo/:id/thumb', cpuTime: 2, outcome: 'ok', status: 200, eventTimestamp: 1 },
-    { record: 1, seq: 4, operation: 'GET /photo/:id/full', cpuTime: null, outcome: 'ok', status: 200, eventTimestamp: 1 },
-    { record: 1, seq: 5, operation: 'POST /reply', cpuTime: null, outcome: 'exception', status: 200, eventTimestamp: 1 },
-    { record: 1, seq: 6, operation: OTHER_EVENT, cpuTime: 30, outcome: 'exceededCpu', status: null, eventTimestamp: null },
-    { record: 1, seq: 7, operation: `GET ${UNREADABLE_URL}`, cpuTime: 1, outcome: 'unknown', status: null, eventTimestamp: null },
+    { record: 1, seq: 1, operation: 'GET /', cpuTime: 3, wallTime: 41, outcome: 'ok', status: 200, eventTimestamp: 1765335900000 },
+    { record: 1, seq: 2, operation: 'POST /login', cpuTime: 11, wallTime: 187, outcome: 'ok', status: 303, eventTimestamp: 1765335912345 },
+    { record: 1, seq: 3, operation: 'GET /photo/:id/thumb', cpuTime: 2, wallTime: 60, outcome: 'ok', status: 200, eventTimestamp: 1 },
+    { record: 1, seq: 4, operation: 'GET /photo/:id/full', cpuTime: null, wallTime: 75, outcome: 'ok', status: 200, eventTimestamp: 1 },
+    { record: 1, seq: 5, operation: 'POST /reply', cpuTime: null, wallTime: null, outcome: 'exception', status: 200, eventTimestamp: 1 },
+    { record: 1, seq: 6, operation: OTHER_EVENT, cpuTime: 30, wallTime: null, outcome: 'exceededCpu', status: null, eventTimestamp: null },
+    { record: 1, seq: 7, operation: `GET ${UNREADABLE_URL}`, cpuTime: 1, wallTime: null, outcome: 'unknown', status: null, eventTimestamp: null },
   ]);
   assert.equal(RECORD_VERSION, 1);
-  // 每一筆只有這七個欄位（沒有 wallTime：經過的時間不是 CPU 時間，這支腳本不讀它）；整份紀錄裡沒有任何可以認出網址、照片、登入或內容的東西
-  for (const record of records) { assert.deepEqual(Object.keys(record), ['record', 'seq', 'operation', 'cpuTime', 'outcome', 'status', 'eventTimestamp']); }
+  // 每一筆只有這八個欄位（wallTime 只是照抄，供對照；不合格的值寫成 null）；整份紀錄裡沒有任何可以認出網址、照片、登入或內容的東西
+  for (const record of records) { assert.deepEqual(Object.keys(record), ['record', 'seq', 'operation', 'cpuTime', 'wallTime', 'outcome', 'status', 'eventTimestamp']); }
+  for (const bad of [-4, '41', null, NaN, Infinity, { ms: 4 }, true]) { assert.equal(toRecords([tailEvent('GET', `${SITE}/`, 1, 'ok', { wallTime: bad })])[0].wallTime, null, String(bad)); }
+  assert.equal(toRecords([tailEvent('GET', `${SITE}/`, 1)])[0].wallTime, null, '沒有這個欄位');
   const written = records.map((record) => JSON.stringify(record)).join('\n');
-  for (const leak of ['should-not-appear', 'lang=zh', 'REDACTED', 'cookie', 'login_ok', id, other, 'example.workers.dev', 'ayaka-room', 'https://', '<b>', 'not a url', 'yesterday', 'wallTime', '187']) {
+  for (const leak of ['should-not-appear', 'lang=zh', 'REDACTED', 'cookie', 'login_ok', id, other, 'example.workers.dev', 'ayaka-room', 'https://', '<b>', 'not a url', 'yesterday']) {
     assert.ok(!written.includes(leak), `逐筆紀錄裡不應該有 ${leak}`);
   }
   assert.equal(outcomeOf({ outcome: 'ok' }), 'ok');
@@ -1335,7 +1358,7 @@ test('cpu_report --records：把逐筆紀錄讀回來重算，報告與判定和
   assert.ok(seen.pass >= 30 && seen.fail >= 200 && seen.unknown >= 200, JSON.stringify(seen));
 
   // 紀錄被人改壞：操作名稱不是合理的文字 → 照樣算一筆，歸在「讀不出來」；CPU 數值不合格 → 缺值（無法判定）
-  const record = (operation, cpuTime, extra = {}) => ({ record: 1, seq: 1, operation, cpuTime, outcome: 'ok', status: 200, eventTimestamp: null, ...extra });
+  const record = (operation, cpuTime, extra = {}) => ({ record: 1, seq: 1, operation, cpuTime, wallTime: null, outcome: 'ok', status: 200, eventTimestamp: null, ...extra });
   const badNames = [
     undefined, null, '', 5, ['GET /'], { name: 'GET /' },
     'GET /\n✔ 收到的 1 筆請求都有 CPU 數值', 'GET /\r', 'GET /\t', 'GET /\u2028x', 'GET /\u202Ex', 'GET /照片', 'GET /\u007f',     // 換行、定位字元、別種文字
@@ -1395,10 +1418,12 @@ test('cpu_report --records：命令列——寫到指定的檔案；檔案已經
     assert.match(first.out, /去識別的逐筆紀錄：5 筆，寫到 /);
     const saved = readFileSync(out, 'utf8');
     assert.equal(saved.trim().split('\n').length, 5);
-    assert.deepEqual(saved.trim().split('\n').map((line) => JSON.parse(line)).map((r) => [r.seq, r.operation, r.cpuTime, r.outcome, r.status]), [
-      [1, 'GET /', 3, 'ok', 200], [2, 'POST /login', 11, 'ok', 200], [3, 'GET /photo/:id/thumb', 2, 'ok', 200], [4, 'GET /photo/:id/full', 2, 'ok', 200], [5, 'POST /reply', 5, 'ok', 200],
+    assert.deepEqual(saved.trim().split('\n').map((line) => JSON.parse(line)).map((r) => [r.seq, r.operation, r.cpuTime, r.wallTime, r.outcome, r.status]), [
+      [1, 'GET /', 3, 20, 'ok', 200], [2, 'POST /login', 11, 190, 'ok', 200], [3, 'GET /photo/:id/thumb', 2, null, 'ok', 200], [4, 'GET /photo/:id/full', 2, null, 'ok', 200], [5, 'POST /reply', 5, null, 'ok', 200],
     ]);
-    for (const leak of ['should-not-appear', 'REDACTED', 'example.workers.dev', 'login_ok', 'cookie', 'wallTime', '190']) { assert.ok(!saved.includes(leak), `紀錄檔裡不應該有 ${leak}`); }
+    // 經過的時間只在紀錄檔裡；畫面上的報告沒有它
+    assert.ok(!first.out.includes('190') && !first.out.includes('wallTime'));
+    for (const leak of ['should-not-appear', 'REDACTED', 'example.workers.dev', 'login_ok', 'cookie']) { assert.ok(!saved.includes(leak), `紀錄檔裡不應該有 ${leak}`); }
     assert.equal(statSync(out).mode & 0o077, 0, '紀錄檔只有自己讀得到');
 
     // 拿紀錄檔重算：報告的表格與判定一樣

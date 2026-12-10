@@ -9,7 +9,8 @@
 //                             有哪一種還沒量到，結果就是「無法判定」。不加的話，報告只涵蓋「這一次剛好量到的請求」
 //   --limit <毫秒>            上限，預設 10（免費方案）
 //   --records <檔名>          另外把「去識別的逐筆紀錄」寫成檔案（一行一筆 JSON）：第幾筆、操作名稱、CPU 毫秒、
-//                             結束狀態、回應的狀態碼、時間。沒有網址、參數、編號、標頭、記錄內容。
+//                             經過的毫秒（只供對照，見下面的注意）、結束狀態、回應的狀態碼、時間。
+//                             沒有網址、參數、編號、標頭、記錄內容。
 //                             檔案已經存在時不會覆蓋（直接結束，不開始量）。請放在 repo 以外，例如家目錄。
 //   之後可以把這個檔案當成輸入重算：node scripts/cpu_report.mjs <檔名> --expect visitor
 //
@@ -24,6 +25,8 @@
 // - 每一筆請求的 CPU 時間讀的是 cpuTime 欄位（毫秒），只接受有限、不是負數的數值。
 //   沒有這個欄位、或值不是這樣的數字（null、字串、負數、無限大…）的那一筆，算「缺少有效的 CPU 數值」。
 //   不會拿 wallTime（從開始到結束經過的時間，包含等待資料庫與網路）來代替：那不是 CPU 時間。
+//   統計與判定完全不看 wallTime。唯一讀它的地方是 --records 的逐筆紀錄：照抄一欄，讓人對照
+//   「這一筆用了多少 CPU、前後經過多久」（差距是沒有在用 CPU 的時間，例如等資料庫與網路；那不算 CPU 時間）。
 // - 只要有任何一筆收到的請求缺少有效的 CPU 數值，整份報告就是「無法判定」，不是通過：
 //   缺的那一筆可能剛好超過上限，其他筆的數字不能替它擔保。這時請重新量一次，或改看 Cloudflare 後台該 Worker
 //   的 Metrics 分頁裡的 CPU Time。
@@ -191,10 +194,9 @@ export function summarize(events, { limitMs = 10, expect = [] } = {}) {
 /**
  * 去識別的逐筆紀錄：每一筆列入統計的請求一筆，照收到的順序。
  * 欄位：record（版本）、seq（第幾筆）、operation（和報告上同一個名稱：方法＋路徑，編號已經換成 :id）、
- * cpuTime（CPU 毫秒）、outcome（結束狀態）、status（回應的狀態碼）、eventTimestamp（時間，毫秒）。
- * 數值不合格或沒有的欄位寫成 null。
- * 不含：網址、網址參數、照片或回覆的編號、標頭與 cookie、記錄內容、Worker 的名稱；也不含從開始到結束經過的時間
- * （那不是 CPU 時間，這支腳本一律不讀它）。
+ * cpuTime（CPU 毫秒）、wallTime（從開始到結束經過的毫秒，包含等待資料庫與網路；只供對照，統計與判定不看它）、
+ * outcome（結束狀態）、status（回應的狀態碼）、eventTimestamp（時間，毫秒）。數值不合格或沒有的欄位寫成 null。
+ * 不含：網址、網址參數、照片或回覆的編號、標頭與 cookie、記錄內容、Worker 的名稱。
  * 列入與不列入的規則和 summarize 一樣，所以拿這些紀錄再算一次，結果和原本的相同。
  */
 export function toRecords(events) {
@@ -211,6 +213,7 @@ export function toRecords(events) {
     records.push({
       record: RECORD_VERSION, seq: records.length + 1, operation,
       cpuTime: validCpu(event.cpuTime) ? event.cpuTime : null,
+      wallTime: validCpu(event.wallTime) ? event.wallTime : null,
       outcome,
       status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
       eventTimestamp: validCpu(event.eventTimestamp) ? event.eventTimestamp : null,
