@@ -1,7 +1,7 @@
 // 視訊回憶頁（calls.html）的資料與靜態檢查：node --test
 // calls-data.js 的每一組與每張照片（檔名只到編號、檔案存在、尺寸相符、日文中文的替代文字）、
 // 公開的 JPEG 匯入之後沒有再被改過（SHA-256）、WebP 沒有放大（每個檔名裡的數字就是實際的寬度）、photos/calls/ 裡沒有多餘的檔案、
-// calls.html 的安全設定（含 noindex）與導覽、首頁的入口。瀏覽器裡的行為由 scripts/qa-calls.js 檢查；
+// calls.html 的安全設定（含 noindex, noimageindex）與導覽、首頁的入口。瀏覽器裡的行為由 scripts/qa-calls.js 檢查；
 // 「圖片不帶 C2PA 或其他中繼資料」由 test/images.test.js 檢查。
 'use strict';
 const test = require('node:test');
@@ -249,10 +249,14 @@ test('calls.html：CSP 和首頁完全相同；沒有行內 script、style、事
   assert.equal(csp(calls), csp(read('index.html')));
   assert.match(csp(calls), /require-trusted-types-for 'script'; trusted-types 'none'$/);
   assert.match(calls, /<meta name="referrer" content="no-referrer">/);
-  // 網站主人 2026-12-19 決定：這一頁不讓搜尋引擎收錄（和信頁一樣）；首頁與遊戲頁維持原樣
-  assert.equal((calls.match(/<meta name="robots" content="noindex">/g) || []).length, 1, 'calls.html 要有 noindex');
-  assert.doesNotMatch(read('index.html'), /<meta name="robots"/, '首頁維持可以被收錄');
-  assert.doesNotMatch(read('games.html'), /<meta name="robots"/, '遊戲頁維持原樣');
+  // 網站主人 2026-12-19 決定：這一頁不讓搜尋引擎收錄，頁面上的圖片也不要收錄（noindex, noimageindex）；
+  // 首頁與遊戲頁維持原樣（沒有 robots 標籤），信頁與 404 維持原本的 noindex
+  const robots = (html) => [...html.matchAll(/<meta name="robots"[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(robots(calls), ['<meta name="robots" content="noindex, noimageindex">'], 'calls.html 的 robots 標籤只有一個，內容是 noindex, noimageindex');
+  assert.deepEqual(robots(read('index.html')), [], '首頁維持可以被收錄');
+  assert.deepEqual(robots(read('games.html')), [], '遊戲頁維持原樣');
+  assert.deepEqual(robots(read('letter.html')), ['<meta name="robots" content="noindex">'], '信頁維持原樣');
+  assert.deepEqual(robots(read('404.html')), ['<meta name="robots" content="noindex">'], '404 維持原樣');
   assert.doesNotMatch(calls, /<style[\s>]/i);
   assert.doesNotMatch(calls, /\sstyle=/i);
   assert.doesNotMatch(calls, /\son[a-z]+\s*=/i);

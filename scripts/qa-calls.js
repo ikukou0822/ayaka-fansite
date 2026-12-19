@@ -6,7 +6,7 @@
 //
 // 檢查的重點：小標的寫法和網站主人指定的相同；每一組的張數與順序和資料相同；格子裡沒有圖說；
 // 版面沒有裁掉任何一張的畫面、挑到的 WebP 不比 JPEG 大；放大檢視的鍵盤、觸控與宣告；
-// 日文／中文、深色模式、各種寬度不出現橫向捲軸；CSP 實測、不連到別的網站；noindex；停用 JavaScript 與資料壞掉時的畫面；axe。
+// 日文／中文、深色模式、各種寬度不出現橫向捲軸；CSP 實測、不連到別的網站；noindex, noimageindex；停用 JavaScript 與資料壞掉時的畫面；axe。
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -191,9 +191,10 @@ function lightboxState(page) {
           h1s: document.querySelectorAll('h1').length, back: document.querySelector('.calls__back a').textContent, backHref: document.querySelector('.calls__back a').getAttribute('href'),
           footer: document.querySelector('#footer-photo').textContent,
           current: document.querySelectorAll('.site-nav [aria-current]').length, navItems: document.querySelectorAll('#site-menu a').length,
-          robots: (document.querySelector('meta[name="robots"]') || {}).content || null,
+          robots: Array.from(document.querySelectorAll('meta[name="robots"]')).map((m) => m.content),
         }));
-        ok(`${lang}: 這一頁不讓搜尋引擎收錄（meta robots noindex）`, /noindex/.test(head.robots || ''), String(head.robots));
+        ok(`${lang}: 這一頁與頁面上的圖片都不讓搜尋引擎收錄（meta robots 只有一個：noindex, noimageindex）`,
+          head.robots.length === 1 && head.robots[0] === 'noindex, noimageindex', JSON.stringify(head.robots));
         ok(`${lang}: 分頁標題、摘要、語言`, head.title === UI.callsDocTitle[lang] && head.desc === UI.callsDescription[lang] && head.lang === (lang === 'zh' ? 'zh-Hant' : 'ja'), JSON.stringify(head));
         ok(`${lang}: 頁面標題與說明沿用相簿第二組的文字`, head.h1 === UI.galleryCallTitle[lang] && head.lead === UI.galleryCallLead[lang] && head.h1s === 1);
         ok(`${lang}: 回到相簿的連結`, head.back === UI.callsBack[lang] && head.backHref === 'index.html#gallery');
