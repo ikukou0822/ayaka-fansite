@@ -126,10 +126,24 @@
   font-size: var(--step--2);
   line-height: 1.5;
   color: var(--text-muted);
-  word-break: auto-phrase;
+  /* 只有註記太窄時才讓詞內換行，文字放大也不超出照片。 */
+  container-type: inline-size;
+  word-break: normal;
+  text-wrap: balance;
 }
 
-.calls-tile__phrase { display: inline-block; }
+.calls-tile__phrase {
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* 窄到容不下四個全形字時，讓整句用等寬假名換行，不讓「ト」單獨佔一行。 */
+@container (width < 4em) {
+  .calls-tile__phrase {
+    display: inline;
+    font-feature-settings: normal;
+  }
+}
 
 @media (min-width: 600px) {
   .calls { --calls-cols: 4; --calls-gap: 14px; }
