@@ -16,7 +16,7 @@ window.SITE_DATA = {
   site: {
     defaultLang: 'ja',                       // 預設語言：'ja' 或 'zh'
     storageKey: 'ayaka-fansite:lang',        // 記住語言用的 localStorage 鍵名
-    lastUpdated: '2026-12-09',               // 頁尾「最後更新」日期（YYYY-MM-DD）
+    lastUpdated: '2026-12-19',               // 頁尾「最後更新」日期（YYYY-MM-DD）
     birthday: { year: 2003, month: 6, day: 20 }, // 生日（以日本時間計算）
     url: 'https://ikukou0822.github.io/ayaka-fansite/', // 網站網址（分享預覽用；index.html、letter.html 的 canonical 與 og: 標籤也要一起改）
     // 「合言葉のページ」（私密區）的網址：把 backend/ 裡訪客端的 https 網址填在這裡，
@@ -144,6 +144,23 @@ window.SITE_DATA = {
     galleryCallLead: { ja: 'ビデオ通話のときのスクリーンショットを、サイト管理人が保存したものです。', zh: '網站主人在視訊時擷取的畫面。' },
     // 第二組每張圖說與燈箱的日期標籤；{date} 會換成日期（日文和第一組一樣用半形空格隔開）
     callPhotoCaptionDate: { ja: '{date} ビデオ通話', zh: '{date}，視訊截圖' },
+    // ── 視訊回憶頁（calls.html）──
+    // 這一頁的標題與說明沿用上面的 galleryCallTitle、galleryCallLead；照片資料在 calls-data.js。
+    // 首頁「視訊回憶」那一組下面的入口（只有一個連結；首頁不載入這一頁的程式與樣式）
+    callsEntryCta:   { ja: 'ビデオ通話の思い出をすべて見る', zh: '看全部的視訊回憶' },
+    // 瀏覽器分頁標題與搜尋摘要（日文這兩句和 calls.html 裡的 <title>、meta description 相同；改這裡時那邊也要改，node --test 會檢查）
+    callsDocTitle:   { ja: 'ビデオ通話の思い出｜AYAKA（彩花）非公式応援サイト', zh: '視訊回憶｜AYAKA（彩花）非官方應援網站' },
+    callsDescription: { ja: 'NiziU AYAKA（彩花）の非公式応援サイト。ビデオ通話のときのスクリーンショットをまとめたページです。', zh: 'NiziU 成員 AYAKA（彩花）非官方應援網站：整理視訊截圖的一頁。' },
+    callsBack:       { ja: 'フォトへ戻る', zh: '回到相簿' },
+    // 每一通的小標：日期（寫成 2026.12.15）後面接「第幾通」，括號裡的姿勢名是小字。
+    // ★ 寫法是網站主人 2026-12-19 指定的：「2026.12.15　1回目（ハートポーズ）」；同一天只有一通時只寫日期
+    callsRound:      { ja: '{n}回目', zh: '第 {n} 通' },
+    callsPose:       { ja: '（{pose}）', zh: '（{pose}）' },
+    // 小標下面的張數（只算視訊截圖，不算官方合照裁切的那一張）
+    callsCount:      { ja: 'スクリーンショット {count}枚', zh: '視訊截圖 {count} 張' },
+    // 不是視訊截圖的照片（從官方合照裁出的 AYAKA）：照片旁邊的註記，以及放大檢視時的日期標籤
+    callsOfficialNote: { ja: '公式のツーショット写真より', zh: '裁自官方合照' },
+    callsOfficialCaptionDate: { ja: '{date} 公式のツーショット写真より', zh: '{date}，裁自官方合照' },
     lightboxLabel:   { ja: '写真の拡大表示', zh: '照片放大檢視' },
     lightboxClose:   { ja: '閉じる', zh: '關閉' },
     lightboxPrev:    { ja: '前の写真', zh: '上一張' },
@@ -861,9 +878,11 @@ window.SITE_DATA = {
       ja: '非公式ファンサイトです。NiziUおよび所属事務所とは関係ありません。',
       zh: '非官方粉絲網站，與 NiziU 及其所屬公司無關。'
     },
+    // 2026-12-19：加上「除另有註明者外」。視訊回憶頁（calls.html）有 2 張是從官方合照裁出來的，不是網站主人拍的；
+    // 那 2 張旁邊各有註記（ui.callsOfficialNote）。
     photoNotice: {
-      ja: '写真とビデオ通話のスクリーンショットは、サイト管理人が撮影・保存したものです。無断転載はご遠慮ください。',
-      zh: '照片與視訊截圖皆為網站主人拍攝或擷取，請勿轉載。'
+      ja: '写真とビデオ通話のスクリーンショットは、注記のあるものを除き、サイト管理人が撮影・保存したものです。無断転載はご遠慮ください。',
+      zh: '照片與視訊截圖，除另有註明者外，皆為網站主人拍攝或擷取，請勿轉載。'
     }
   },
 

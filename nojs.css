@@ -1,6 +1,6 @@
 /* =====================================================================
-   nojs.css — 只在瀏覽器停用 JavaScript 時載入（index.html、games.html 的 <noscript><link>）。
-   文字都由 app.js／games.js 從 data.js 填入，沒有 JS 時只留下提示、頁首字標與主視覺照片，
+   nojs.css — 只在瀏覽器停用 JavaScript 時載入（index.html、games.html、calls.html 的 <noscript><link>）。
+   文字都由 app.js／games.js／calls.js 從 data.js 填入，沒有 JS 時只留下提示、頁首字標與主視覺照片，
    不顯示導覽、倒數數字和空區塊。
    導覽的八個項目在 HTML 裡有日文的預設文字，但它們連過去的區塊沒有 JS 就沒有內容，
    所以和選單鈕一起整個不顯示（和加上選單之前的作法相同）。
@@ -23,6 +23,7 @@
 .section,
 .letter,
 .games,
+.calls,
 .site-footer,
 .lightbox { display: none; }
 

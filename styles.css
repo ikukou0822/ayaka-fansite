@@ -1264,6 +1264,9 @@ main section:focus { outline: none; }
   font-size: var(--step--1);
   max-width: var(--measure);
 }
+/* 視訊回憶頁（calls.html）的入口：這一組照片下面的一個連結。那一頁自己的樣式都在 calls.css，首頁不載入 */
+.gallery-group__more { margin-top: var(--space-4); }
+.gallery-group__more .link-arrow:empty { min-width: 12em; min-height: 1.7em; }
 @media (min-width: 900px) {
   .gallery-group { margin-top: var(--space-7); padding-top: var(--space-6); }
 }

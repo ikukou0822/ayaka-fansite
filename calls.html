@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a171c" media="(prefers-color-scheme: dark)">
+  <title>ビデオ通話の思い出｜AYAKA（彩花）非公式応援サイト</title>
+  <meta name="description" content="NiziU AYAKA（彩花）の非公式応援サイト。ビデオ通話のときのスクリーンショットをまとめたページです。">
+  <!-- 這一頁不讓搜尋引擎收錄（網站主人 2026-12-19 決定；從首頁相簿的連結進來）。之後想讓搜尋引擎收錄，拿掉下面這一行即可。 -->
+  <meta name="robots" content="noindex">
+  <!-- 分享預覽。網址換了的話，下面的絕對網址也要一起改（index.html、letter.html、games.html 也有同樣的設定）。 -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AYAKA（彩花）非公式応援サイト">
+  <meta property="og:title" content="ビデオ通話の思い出｜AYAKA（彩花）非公式応援サイト">
+  <meta property="og:description" content="NiziU AYAKA（彩花）の非公式応援サイト。ビデオ通話のときのスクリーンショットをまとめたページです。">
+  <meta property="og:url" content="https://ikukou0822.github.io/ayaka-fansite/calls.html">
+  <meta property="og:image" content="https://ikukou0822.github.io/ayaka-fansite/photos/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AYAKA（満面の笑顔）">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:locale:alternate" content="zh_TW">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="ビデオ通話の思い出｜AYAKA（彩花）非公式応援サイト">
+  <meta name="twitter:description" content="NiziU AYAKA（彩花）の非公式応援サイト。ビデオ通話のときのスクリーンショットをまとめたページです。">
+  <link rel="canonical" href="https://ikukou0822.github.io/ayaka-fansite/calls.html">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <!-- 這一頁自己的樣式（首頁不載入）。放大檢視（燈箱）的樣式在 styles.css，和首頁共用 -->
+  <link rel="stylesheet" href="calls.css">
+  <noscript><link rel="stylesheet" href="nojs.css"></noscript>
+</head>
+<body class="calls-page">
+  <a class="skip-link" href="#main" data-ui="skipLink"></a>
+  <noscript>
+    <p class="noscript" lang="ja">このサイトはJavaScriptを使用しています。ブラウザのJavaScriptを有効にしてご覧ください。</p>
+    <p class="noscript" lang="zh-Hant">本網站需要啟用 JavaScript 才能正常顯示。</p>
+  </noscript>
+
+  <!-- 頁首和首頁、遊戲頁是同一條：品牌字標（連回首頁最上方）、語言切換、導覽。
+       這一頁不在導覽的八個項目裡（它是「フォト」底下的一頁），所以沒有任何一項標成目前的頁面。 -->
+  <header class="site-header site-header--nav site-menu-host">
+    <div class="site-header__inner">
+      <a class="brand" href="index.html">
+        <svg class="brand__mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" focusable="false">
+          <path d="M12 46a20 20 0 0 1 40 0" fill="none" stroke="#f3b9c9" stroke-width="4" stroke-linecap="round"/>
+          <g fill="#f1a8bc"><circle cx="32" cy="22" r="6.5"/><circle cx="41.5" cy="29" r="6.5"/><circle cx="37.9" cy="40.2" r="6.5"/><circle cx="26.1" cy="40.2" r="6.5"/><circle cx="22.5" cy="29" r="6.5"/></g>
+          <circle cx="32" cy="32" r="5" fill="#fff6e3"/>
+        </svg>
+        <span class="brand__name" data-hero="name"></span>
+        <span class="brand__sub" data-ui="brandSub"></span>
+      </a>
+      <div class="lang-switch" role="group" data-ui-aria-label="langLabel">
+        <button type="button" class="lang-switch__btn" data-lang="ja" aria-pressed="false" data-ui="langJa" lang="ja"></button>
+        <button type="button" class="lang-switch__btn" data-lang="zh" aria-pressed="false" data-ui="langZh" lang="zh-Hant"></button>
+      </div>
+      <!-- 導覽：和 index.html、games.html 同一組八個項目、同樣的順序（node --test 會比對）。
+           連結裡的日文是還沒有 JavaScript 時的預設文字（和 data.js 的 ui.nav* 相同），載入後會換成目前的語言。 -->
+      <nav class="site-nav" aria-label="サイトメニュー" data-ui-aria-label="navLabel">
+        <button type="button" class="site-menu__toggle" id="site-menu-toggle" aria-expanded="false" aria-controls="site-menu"><span class="site-menu__label" data-ui="menuButton">メニュー</span></button>
+        <ul class="site-nav__list" id="site-menu" role="list">
+          <li><a href="index.html#profile" data-ui="navProfile">プロフィール</a></li>
+          <li><a href="index.html#birthday" data-ui="navBirthday">バースデー</a></li>
+          <li><a href="index.html#timeline" data-ui="navTimeline">ヒストリー</a></li>
+          <li><a href="index.html#works" data-ui="navWorks">作品・雑誌</a></li>
+          <li><a href="index.html#gallery" data-ui="navGallery">フォト</a></li>
+          <li><a href="games.html" data-ui="navGames">ゲーム</a></li>
+          <li><a href="index.html#messages" data-ui="navMessages">メッセージ</a></li>
+          <li><a href="index.html#about" data-ui="navAbout">このサイトについて</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="calls" tabindex="-1">
+    <!-- 這一頁由上而下：頁面標題與一句說明 → 每一通視訊一組（新的在上：小標、張數、照片）→ 回到相簿的連結。
+         每一組的內容由 calls.js 依 calls-data.js（以及 data.js 的 callPhotos）畫出來；格子裡只有照片，沒有圖說。 -->
+    <header class="calls__head">
+      <h1 class="calls__title" data-ui="galleryCallTitle"></h1>
+      <p class="calls__lead" data-ui="galleryCallLead"></p>
+    </header>
+    <!-- 每張照片按鈕的說明（「写真を拡大表示」）：畫面上不顯示，給螢幕閱讀器用 -->
+    <p id="calls-hint" hidden></p>
+
+    <div class="calls__groups" id="calls-groups"></div>
+
+    <p class="calls__back"><a class="link-arrow link-arrow--back" href="index.html#gallery" data-ui="callsBack"></a></p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer__inner">
+      <p class="site-footer__brand" data-hero="name"></p>
+      <p class="site-footer__line" id="footer-disclaimer"></p>
+      <p class="site-footer__line" id="footer-photo"></p>
+      <p class="site-footer__meta" id="footer-updated"></p>
+    </div>
+  </footer>
+
+  <!-- 放大檢視（燈箱）：寫法和首頁相同，樣式共用 styles.css。這一頁的照片沒有圖說，所以照片下面只有日期標籤。 -->
+  <dialog class="lightbox" id="lightbox" data-ui-aria-label="lightboxLabel" tabindex="-1">
+    <div class="lightbox__bar">
+      <p class="lightbox__counter" id="lightbox-counter" aria-hidden="true"></p>
+      <p class="visually-hidden" id="lightbox-status" aria-live="polite" aria-atomic="true"></p>
+    </div>
+    <figure class="lightbox__figure">
+      <div class="lightbox__stage" id="lightbox-stage">
+        <picture>
+          <source id="lightbox-source" type="image/webp">
+          <img class="lightbox__img" id="lightbox-img" alt="" width="1200" height="1600" decoding="async">
+        </picture>
+      </div>
+      <figcaption class="lightbox__caption">
+        <span class="lightbox__caption-date" id="lightbox-date"></span>
+      </figcaption>
+    </figure>
+    <p class="lightbox__hint lightbox__hint--keys" data-ui="lightboxHint"></p>
+    <p class="lightbox__hint lightbox__hint--touch" data-ui="lightboxHintTouch"></p>
+    <div class="lightbox__nav">
+      <button type="button" class="lightbox__btn lightbox__btn--prev" id="lightbox-prev"><span class="visually-hidden" data-ui="lightboxPrev"></span></button>
+      <button type="button" class="lightbox__btn lightbox__btn--close" id="lightbox-close"><span class="visually-hidden" data-ui="lightboxClose"></span></button>
+      <button type="button" class="lightbox__btn lightbox__btn--next" id="lightbox-next"><span class="visually-hidden" data-ui="lightboxNext"></span></button>
+    </div>
+  </dialog>
+
+  <!-- data.js：文字與設定。calls-data.js：這一頁的照片。nav.js：頁首的選單鈕（和首頁共用）。
+       calls.js：這一頁的頁首、頁尾、語言切換、照片格子與放大檢視。 -->
+  <script src="data.js"></script>
+  <script src="calls-data.js"></script>
+  <script src="nav.js"></script>
+  <script src="calls.js"></script>
+</body>
+</html>

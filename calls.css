@@ -1,0 +1,150 @@
+/* =====================================================================
+   calls.css — 視訊回憶頁（calls.html）專用，只在那一頁載入。
+   底下是 styles.css：顏色、字級、留白、頁首、頁尾、放大檢視（燈箱）都沿用那邊的變數與規則，這裡只放這一頁自己的東西。
+   設計上的約定（為什麼這樣排、之後加照片要守什麼）寫在 DESIGN.md 的「視訊回憶頁」。
+
+   版面：頁面標題與一句說明 → 每一通視訊一組（細線隔開：小標、張數、照片）→ 回到相簿的連結。
+   照片直接排在頁面底色上：沒有卡片、框、陰影，也沒有圖說；版面不裁掉任何一張的畫面。
+   ===================================================================== */
+
+/* ---------- 頁面 ---------- */
+.calls {
+  /* 欄數與間距。斷點改了的話，calls.js 的 SIZES_GRID 也要一起改 */
+  --calls-cols: 3;
+  --calls-gap: 10px;
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: var(--space-5) var(--gutter) var(--space-6);
+}
+.calls:focus { outline: none; }
+.calls__head { margin-bottom: var(--space-5); }
+.calls__title {
+  font-size: var(--step-3);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+.calls__title:empty { min-height: 1.3em; }
+.calls__lead {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  max-width: var(--measure);
+  word-break: auto-phrase;
+}
+.calls__lead:empty { min-height: 1.8em; }
+.calls__back { margin-top: var(--space-6); }
+
+/* ---------- 每一通一組 ---------- */
+.calls-group + .calls-group {
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+.calls-group__head { margin-bottom: var(--space-4); }
+/* 小標：2026.12.15　1回目（ハートポーズ）。日期與「第幾通」同樣大小；括號裡的姿勢名是小字，只用來分辨同一天的兩通 */
+.calls-group__title {
+  font-size: var(--step-1);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.calls-group__pose {
+  font-size: var(--step--1);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+.calls-group__count {
+  margin-top: var(--space-1);
+  font-size: var(--step--1);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 照片格子 ---------- */
+.calls-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--calls-cols), minmax(0, 1fr));
+  gap: var(--calls-gap);
+  align-items: start;
+}
+.calls-tile__btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: var(--radius-sm);
+  cursor: zoom-in;
+}
+/* 格子是 3:4（這一頁大部分的截圖都是這個比例）；整組都是 4:5 的那一組（2026-10-08）用 4:5 */
+.calls-tile__frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.calls-grid--4x5 .calls-tile__frame { aspect-ratio: 4 / 5; }
+.calls-tile__img {
+  width: 100%; height: 100%;
+  object-fit: cover;   /* 比例和格子相同的照片：剛好填滿，沒有裁掉任何部分 */
+}
+/* 比例和格子不同的照片（剛開始通話時的幾張）：整張放進格子、不裁掉，多出來的地方留白。
+   這時格子不鋪底色、不裁圓角；圓角與載入前的底色加在照片自己身上，留白才不會變成一塊色塊 */
+.calls-tile__btn--wide .calls-tile__frame,
+.calls-tile__btn--tall .calls-tile__frame {
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+.calls-tile__btn--wide .calls-tile__img,
+.calls-tile__btn--tall .calls-tile__img {
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.calls-tile__btn--wide .calls-tile__img { width: 100%; height: auto; }      /* 比格子寬：以寬度為準，上下留邊 */
+.calls-tile__btn--tall .calls-tile__img { width: auto; height: 100%; }      /* 比格子高：以高度為準，左右留邊 */
+
+/* 觸控按下時整格微微縮一下（和首頁相簿相同）；滑鼠移上去時照片不動 */
+@media (hover: none) {
+  .calls-tile__frame { transition: transform 0.12s ease; }
+  .calls-tile__btn:active .calls-tile__frame { transform: scale(0.98); }
+}
+
+/* ---------- 官方合照裁切的那一張 ----------
+   不是視訊截圖：放在那一通的第一格，照片下面一行小字寫明出處（其他格子沒有任何文字）。
+   格子靠上對齊，所以同一列的照片上緣仍然對齊；這一列下面會多出一行註記的高度。 */
+.calls-tile__note {
+  margin-top: 6px;
+  font-size: var(--step--2);
+  line-height: 1.5;
+  color: var(--text-muted);
+  word-break: auto-phrase;
+}
+
+@media (min-width: 600px) {
+  .calls { --calls-cols: 4; --calls-gap: 14px; }
+}
+@media (min-width: 1000px) {
+  .calls { --calls-cols: 5; --calls-gap: 16px; }
+}
+@media (min-width: 900px) {
+  .calls { padding-top: var(--space-6); padding-bottom: var(--space-7); }
+}
+
+/* 深色模式：和首頁的相簿一樣，深色底上照片壓暗一點（放大檢視時不壓） */
+@media (prefers-color-scheme: dark) {
+  .calls-tile__img { filter: brightness(0.9) contrast(1.02); }
+}
+
+@media print {
+  .calls__back { display: none; }
+  .calls-tile { break-inside: avoid; }
+}
