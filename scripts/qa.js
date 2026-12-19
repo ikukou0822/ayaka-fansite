@@ -660,6 +660,8 @@ async function switchLang(page, lang) {
     // ---------- dark mode + reduced motion screenshots ----------
     for (const width of [375, 1280]) {
       const { context, page } = await newPage(browser, { width, height: width < 700 ? 812 : 900, colorScheme: 'dark', permissions: ['clipboard-write'] });
+      // 這裡要測的是複製後的狀態文字。固定走複製路徑，以免開啟系統分享選單。
+      await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true }); });
       await page.goto(baseUrl, { waitUntil: 'load' });
       await settle(page);
       await loadAllImages(page);

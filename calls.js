@@ -271,6 +271,17 @@
     });
   }
 
+  // 合照來源的註記只在日文用詞組換行，保留 data.js 裡的原句。
+  function renderOfficialNote(node) {
+    var label = ui('callsOfficialNote');
+    var parts = state.lang === 'ja' ? label.split(/(ツーショット)/) : [label];
+    if (parts.length !== 3) { node.textContent = label; return; }
+    clear(node);
+    parts.forEach(function (part) {
+      if (part) { node.appendChild(el('span', 'calls-tile__phrase', part)); }
+    });
+  }
+
   function renderGroupsText() {
     setText('calls-hint', ui('galleryOpen'));
     GROUPS.forEach(function (group) {
@@ -279,7 +290,7 @@
       if (group.countEl) { group.countEl.textContent = fill(ui('callsCount'), { count: group.count }); }
       group.items.forEach(function (item) {
         if (item.img) { item.img.setAttribute('alt', photoAlt(item.photo)); }
-        if (item.noteEl) { item.noteEl.textContent = ui('callsOfficialNote'); }
+        if (item.noteEl) { renderOfficialNote(item.noteEl); }
       });
     });
   }

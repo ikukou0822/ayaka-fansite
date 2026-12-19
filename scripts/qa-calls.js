@@ -143,6 +143,22 @@ function groupsState(page) {
     };
   }));
 }
+// 等到瀏覽器選定並解碼目前這一張，再量尺寸或截圖。
+async function waitForLightboxImage(page) {
+  await page.waitForFunction(() => {
+    const img = document.querySelector('#lightbox-img');
+    if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight || !img.currentSrc) return false;
+    const expected = new URL(img.src, document.baseURI).pathname.replace(/\.jpe?g$/i, '');
+    const actual = new URL(img.currentSrc, document.baseURI).pathname;
+    return actual === expected + '.jpg' || (actual.startsWith(expected + '-') &&
+      /^-(?:480|800|1024|full)\.webp$/.test(actual.slice(expected.length)));
+  }, null, { timeout: 10000 });
+  await page.locator('#lightbox-img').evaluate(async (img) => {
+    await img.decode();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+}
+
 function lightboxState(page) {
   return page.evaluate(() => {
     const d = document.querySelector('#lightbox');
@@ -332,6 +348,7 @@ function lightboxState(page) {
       await page.keyboard.press('Shift+Tab');
       ok('Shift+Tab 也留在燈箱裡', (await lightboxState(page)).focusInside);
       // 放大後的照片整張顯示
+      await waitForLightboxImage(page);
       const fit = await page.evaluate(() => { const i = document.querySelector('#lightbox-img'); const r = i.getBoundingClientRect(); return { ratio: r.width / r.height, natural: i.naturalWidth / i.naturalHeight, fit: getComputedStyle(i).objectFit, vw: window.innerWidth, vh: window.innerHeight, w: r.width, h: r.height }; });
       ok('放大後整張顯示', Math.abs(fit.ratio / fit.natural - 1) < 0.01 && fit.w <= fit.vw && fit.h <= fit.vh, JSON.stringify(fit));
       const cover = await page.evaluate(() => { const r = document.querySelector('#lightbox').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), window.innerWidth, window.innerHeight]; });
@@ -384,6 +401,7 @@ function lightboxState(page) {
       ok('往右滑：上一張', (await lightboxState(page)).counter === `1 / ${total}`);
       const hint = await page.evaluate(() => ({ keys: getComputedStyle(document.querySelector('.lightbox__hint--keys')).display, touch: getComputedStyle(document.querySelector('.lightbox__hint--touch')).display }));
       ok('手機顯示觸控的操作提示', hint.keys === 'none' && hint.touch !== 'none', JSON.stringify(hint));
+      await waitForLightboxImage(page);
       const picked = await page.evaluate(() => document.querySelector('#lightbox-img').currentSrc.split('/').pop());
       report.info['lightbox picked 390@3x'] = picked;
       await shot(page, 'lightbox-zh-light-390');

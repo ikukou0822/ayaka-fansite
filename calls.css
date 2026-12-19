@@ -129,6 +129,8 @@
   word-break: auto-phrase;
 }
 
+.calls-tile__phrase { display: inline-block; }
+
 @media (min-width: 600px) {
   .calls { --calls-cols: 4; --calls-gap: 14px; }
 }
