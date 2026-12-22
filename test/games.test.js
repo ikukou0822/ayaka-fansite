@@ -219,5 +219,10 @@ test('games.css：顏色變數定義在 .games-page，不寫進 :root；styles.c
 
 test('不能動的東西沒有被動到：site.roomUrl 仍是 null；網站網址相關檔案沒有舊帳號的網址', () => {
   assert.equal(DATA.site.roomUrl, null);
-  for (const file of ['games.html', 'games.css', ...GAME_JS]) { assert.ok(!read(file).includes('dc9408222000'), file); }
+  // 規則只看樣式，不列出任何名稱：這些檔案裡的 GitHub 網址（xxx.github.io、github.com/xxx）都必須是目前的帳號
+  const owner = new URL(DATA.site.url).hostname.split('.')[0];
+  for (const file of ['games.html', 'games.css', ...GAME_JS]) {
+    const others = [...read(file).matchAll(/([a-z0-9-]+)\.github\.io|github\.com\/([a-z0-9-]+)/gi)].map((m) => (m[1] || m[2]).toLowerCase()).filter((name) => name !== owner);
+    assert.deepEqual(others, [], `${file} 有別的帳號的 GitHub 網址`);
+  }
 });

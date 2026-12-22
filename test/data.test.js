@@ -459,9 +459,12 @@ test('網站網址：data.js、canonical、Open Graph、Twitter Card 都是目�
   assert.equal(attr(letter, /<meta property="og:url" content="([^"]*)">/), url + 'letter.html');
   assert.equal(attr(letter, /<meta property="og:image" content="([^"]*)">/), url + 'photos/og.jpg');
   assert.ok(fs.existsSync(path.join(ROOT, 'photos', 'og.jpg')), '找不到分享預覽圖 photos/og.jpg');
+  // 規則只看樣式，不列出任何名稱：這些檔案裡的 GitHub 網址（xxx.github.io、github.com/xxx）都必須是目前的帳號
+  const owner = new URL(url).hostname.split('.')[0];
   for (const file of ['index.html', 'letter.html', '404.html', 'data.js', 'letter-data.js', 'app.js', 'letter.js', 'share.js', 'manifest.webmanifest']) {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
-    assert.ok(!text.includes('dc9408222000'), `${file} 還有舊帳號的網址`);
+    const others = [...text.matchAll(/([a-z0-9-]+)\.github\.io|github\.com\/([a-z0-9-]+)/gi)].map((m) => (m[1] || m[2]).toLowerCase()).filter((name) => name !== owner);
+    assert.deepEqual(others, [], `${file} 有別的帳號的 GitHub 網址`);
   }
 });
 

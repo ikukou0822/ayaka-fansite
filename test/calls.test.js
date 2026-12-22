@@ -270,7 +270,12 @@ test('calls.html：CSP 和首頁完全相同；沒有行內 script、style、事
   assert.match(calls, /<meta property="og:image" content="https:\/\/ikukou0822\.github\.io\/ayaka-fansite\/photos\/og\.jpg">/, '分享預覽圖沿用全站的那一張，不用視訊截圖');
   assert.match(calls, /<link rel="stylesheet" href="styles\.css">\s*(?:<!--[\s\S]*?-->\s*)?<link rel="stylesheet" href="calls\.css">/);
   assert.match(calls, /<noscript><link rel="stylesheet" href="nojs\.css"><\/noscript>/);
-  for (const file of ['calls.html', 'calls.css', 'calls.js', 'calls-data.js']) { assert.ok(!read(file).includes('dc9408222000'), `${file} 有舊帳號的網址`); }
+  // 規則只看樣式，不列出任何名稱：這些檔案裡的 GitHub 網址（xxx.github.io、github.com/xxx）都必須是目前的帳號
+  const owner = new URL(DATA.site.url).hostname.split('.')[0];
+  for (const file of ['calls.html', 'calls.css', 'calls.js', 'calls-data.js']) {
+    const others = [...read(file).matchAll(/([a-z0-9-]+)\.github\.io|github\.com\/([a-z0-9-]+)/gi)].map((m) => (m[1] || m[2]).toLowerCase()).filter((name) => name !== owner);
+    assert.deepEqual(others, [], `${file} 有別的帳號的 GitHub 網址`);
+  }
 });
 
 test('calls.html：頁面標題與說明 → 每一組 → 回到相簿；HTML 裡沒有寫死任何照片或圖說', () => {
