@@ -18,7 +18,7 @@ window.SITE_DATA = {
     storageKey: 'ayaka-fansite:lang',        // 記住語言用的 localStorage 鍵名
     lastUpdated: '2026-12-20',               // 頁尾「最後更新」日期（YYYY-MM-DD）
     birthday: { year: 2003, month: 6, day: 20 }, // 生日（以日本時間計算）
-    url: 'https://ikukou0822.github.io/ayaka-fansite/', // 網站網址（分享預覽用；index.html、letter.html 的 canonical 與 og: 標籤也要一起改）
+    url: 'https://ikukou0822.github.io/ayaka-fansite/', // 網站網址（分享預覽用；index.html、letter.html、games.html、calls.html 的 canonical 與 og: 標籤，還有 404.html 裡的路徑，也要一起改）
     // 「合言葉のページ」（私密區）的網址：把 backend/ 裡訪客端的 https 網址填在這裡，
     // 首頁「給彩花的信」入口下面才會出現一行小字連結。私密區的驗收與定稿完成之前保持 null（不顯示入口）。
     // 這裡只是一個連結；密碼、照片與回覆都不在這個 repo 裡（見 backend/README.md）
@@ -69,8 +69,8 @@ window.SITE_DATA = {
     langLabel:       { ja: '言語を選択', zh: '選擇語言' },
     langJa:          { ja: '日本語', zh: '日本語' },
     langZh:          { ja: '繁體中文', zh: '繁體中文' },
-    // 導覽（index.html 與 games.html 共用，八項、順序固定）。日文這一欄和兩頁 HTML 裡的預設文字相同
-    // （還沒有 JavaScript 時顯示的就是那些字；改這裡的日文時，兩頁的 <nav> 也要一起改，node --test 會檢查）。
+    // 導覽（index.html、games.html、calls.html 共用，八項、順序固定）。日文這一欄和這三頁 HTML 裡的預設文字相同
+    // （還沒有 JavaScript 時顯示的就是那些字；改這裡的日文時，三頁的 <nav> 也要一起改，node --test 會檢查）。
     // menuButton 是較窄的畫面上打開導覽的按鈕。
     navLabel:        { ja: 'サイトメニュー', zh: '網站選單' },
     menuButton:      { ja: 'メニュー', zh: '選單' },

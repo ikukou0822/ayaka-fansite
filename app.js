@@ -1,6 +1,6 @@
 /* =====================================================================
    app.js — 把 data.js 的內容畫到畫面上、語言切換、最新消息、生日倒數、相簿（活動照片＋視訊回憶）燈箱、分享按鈕。
-   （頁首選單鈕的展開與收合在 nav.js，和 games.html 共用。）
+   （頁首選單鈕的展開與收合在 nav.js，和 games.html、calls.html 共用。）
    - 只用 textContent / createElement 寫入資料，不用 innerHTML
    - localStorage 的讀寫都包在 try/catch 裡
    - 不依賴任何第三方程式庫
