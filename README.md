@@ -66,8 +66,8 @@ NiziU 成員 AYAKA（彩花）的非官方粉絲網站。純 HTML / CSS / JavaSc
 | `scripts/make_call_images.py` | 為 `photos/calls/` 的 JPEG 產生網頁用的 WebP（絕不放大、不動 JPEG） |
 | `scripts/qa.js` | 品質檢查（headless Chromium 截圖與各項自動檢查） |
 | `scripts/qa-games.js` | 小遊戲頁的品質檢查（同樣的寫法；會實際把遊戲玩完） |
-| `scripts/qa-calls.js` | 視訊回憶頁的品質檢查（同樣的寫法：內容、不裁切、WebP 不放大、放大檢視、語言、深色模式、安全設定實測、axe） |
-| `scripts/qa-nav.js` | 導覽、選單與最新消息的檢查。不用單獨執行：`qa.js` 與 `qa-games.js` 會各自呼叫它（首頁的部分、遊戲頁的部分） |
+| `scripts/qa-calls.js` | 視訊回憶頁的品質檢查（同樣的寫法：內容、不裁切、WebP 不放大、放大檢視、語言、深色模式、安全設定實測、axe，以及頁首的導覽、選單與鍵盤焦點） |
+| `scripts/qa-nav.js` | 導覽、選單與最新消息的檢查。不用單獨執行：`qa.js`、`qa-games.js` 與 `qa-calls.js` 會各自呼叫它（首頁、遊戲頁、視訊回憶頁的部分） |
 | `test/` | `node --test` 的測試：倒數邏輯、`data.js` 資料完整性、小遊戲的邏輯與設定、視訊回憶頁的照片與頁面（`calls-jpeg-sha256.json` 是那些 JPEG 的 SHA-256）、公開的圖片不帶 C2PA 或其他中繼資料（`images.test.js`） |
 | `package.json` | 只用來跑測試與品質檢查（網站本身不需要 npm） |
 | `backend/` | 「合言葉のページ」（私密區）的伺服器程式，部署在 Cloudflare Workers，和這個靜態網站分開。只有程式與測試，沒有密碼、金鑰、照片或留言。說明見 [backend/README.md](backend/README.md) |
@@ -590,7 +590,8 @@ npm audit
 node scripts/qa-games.js http://127.0.0.1:8000/ qa-output/games
 ```
 
-視訊回憶頁（`calls.html`）也有自己的一支：每一組的小標、張數與順序和資料相同、格子裡沒有圖說、版面沒有裁掉任何一張的畫面（各種寬度與 DPR）、挑到的 WebP 不比 JPEG 寬、放大檢視的滑鼠／鍵盤／觸控操作與宣告、日中切換、深色模式、280～1440 十種寬度沒有橫向捲軸、CSP 與 Trusted Types 實測、不連到別的網站、停用 JavaScript、資料壞掉、`site.webp` 關掉、被 iframe 嵌入、axe，以及首頁的入口與來回：
+視訊回憶頁（`calls.html`）也有自己的一支：每一組的小標、張數與順序和資料相同、格子裡沒有圖說、版面沒有裁掉任何一張的畫面（各種寬度與 DPR）、挑到的 WebP 不比 JPEG 寬、放大檢視的滑鼠／鍵盤／觸控操作與宣告、日中切換、深色模式、280～1440 十種寬度沒有橫向捲軸、CSP 與 Trusted Types 實測、不連到別的網站、停用 JavaScript、資料壞掉、`site.webp` 關掉、被 iframe 嵌入、axe，以及首頁的入口與來回；
+頁首的導覽與選單（和首頁是同一條，檢查在 `scripts/qa-nav.js`）、捲動後用鍵盤往回移到字標時焦點看得見：
 
 ```bash
 node scripts/qa-calls.js http://127.0.0.1:8000/ qa-output/calls

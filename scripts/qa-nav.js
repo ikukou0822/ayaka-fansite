@@ -1,7 +1,8 @@
 // 導覽與選單、首頁「最新消息」的瀏覽器檢查（2026-12-08）。不單獨執行：
 //   scripts/qa.js 會呼叫 home()（首頁的導覽、選單、最新消息）
 //   scripts/qa-games.js 會呼叫 games()（遊戲頁的導覽與選單）
-// 兩支腳本各自的 report（pass／fail）照舊；這裡的檢查名稱都以「nav:」「menu:」「news:」開頭。
+//   scripts/qa-calls.js 會呼叫 calls()（視訊回憶頁的導覽、選單與鍵盤焦點）
+// 三支腳本各自的 report（pass／fail）照舊；這裡的檢查名稱都以「nav:」「menu:」「news:」開頭。
 // 設計上的約定見 DESIGN.md 的「導覽與選單」「最新消息」。
 'use strict';
 const path = require('path');
@@ -127,8 +128,10 @@ function checkHeaderLayout(env, s, where, width, lang, hrefs) {
   }
 }
 
-/** 窄畫面的選單：展開後八項、兩欄、每項一行加一條細線；Esc／點外面／再按一次／焦點離開都會收起；不是 modal */
-async function checkMenu(env, page, where, width, lang) {
+/** 窄畫面的選單：展開後八項、兩欄、每項一行加一條細線；Esc／點外面／再按一次／焦點離開都會收起；不是 modal。
+    opts.outsideX：「點選單外面」那一步點在哪個 x（沒有指定就是畫面中間，首頁與遊戲頁照舊）。
+    視訊回憶頁的畫面中間是照片，點下去會打開放大檢視，所以那一頁點在左邊的留白。 */
+async function checkMenu(env, page, where, width, lang, opts = {}) {
   const { ok } = env;
   const tag = `${where} @${width} (${lang})`;
   const toggle = page.locator('#site-menu-toggle');
@@ -169,10 +172,13 @@ async function checkMenu(env, page, where, width, lang) {
   await toggle.click();
   await page.waitForTimeout(200);
   const listBottom = (await headerState(page)).list.box.b;
-  await page.mouse.click(Math.round(width / 2), Math.min(listBottom + 80, 780));
+  const outside = { x: opts.outsideX === undefined ? Math.round(width / 2) : opts.outsideX, y: Math.min(listBottom + 80, 780) };
+  // 指定了位置的頁面：先確認那一點底下不是連結或按鈕，點完也沒有打開別的東西（否則後面的檢查量到的不是選單）
+  const plain = opts.outsideX === undefined ? true : await page.evaluate(([x, y]) => { const hit = document.elementFromPoint(x, y); return !!hit && !hit.closest('a, button, summary, input, select, textarea, dialog'); }, [outside.x, outside.y]);
+  await page.mouse.click(outside.x, outside.y);
   await page.waitForTimeout(150);
   s = await headerState(page);
-  ok(`menu: a click outside closes it ${tag}`, s.toggle.expanded === 'false' && !s.list.visible, JSON.stringify({ expanded: s.toggle.expanded, listBottom }));
+  ok(`menu: a click outside closes it ${tag}`, s.toggle.expanded === 'false' && !s.list.visible && plain && (opts.outsideX === undefined || !s.dialogOpen), JSON.stringify({ expanded: s.toggle.expanded, listBottom, outside, plain, dialog: s.dialogOpen }));
 
   // 鍵盤焦點走出選單（最後一項再按 Tab）：收起
   await toggle.focus();
@@ -217,6 +223,77 @@ async function checkNoJs(env, url, where) {
       shown.length === 0 && !s.toggle.visible && s.sw <= s.iw,
       JSON.stringify({ shown: shown.length, toggle: s.toggle.visible, sw: s.sw, iw: s.iw }));
     if (width === 375 || width === 1280) await page.screenshot({ path: path.join(env.outDir, `nav-nojs-${where}-${width}.png`) });
+    await context.close();
+  }
+}
+
+/** 等頁面的捲動真的停下來：scrollY 連續 400ms 沒有變。
+    頁面有平滑捲動（html { scroll-behavior: smooth }），固定等幾百毫秒會量到捲到一半的位置。 */
+function scrollSettled(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    let last = window.scrollY;
+    let since = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      if (window.scrollY !== last) { last = window.scrollY; since = now; }
+      if (now - since >= 400) { resolve(); } else { requestAnimationFrame(tick); }
+    };
+    requestAnimationFrame(tick);
+  }));
+}
+
+/** 有鍵盤焦點的那個元件現在的樣子：連同焦點框是不是整個在視窗裡、有沒有被別的東西蓋住 */
+function focusState(page) {
+  return page.evaluate(() => {
+    const el = document.activeElement;
+    const b = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const focusVisible = el.matches(':focus-visible');
+    const ring = focusVisible && cs.outlineStyle !== 'none' ? parseFloat(cs.outlineWidth) + Math.max(0, parseFloat(cs.outlineOffset) || 0) : 0;
+    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    const header = document.querySelector('.site-header').getBoundingClientRect();
+    const round1 = (n) => Math.round(n * 10) / 10;
+    return {
+      brand: el.classList.contains('brand'), lang: el.getAttribute('data-lang'), focusVisible, ring,
+      top: round1(b.top), bottom: round1(b.bottom), left: round1(b.left), right: round1(b.right),
+      whole: b.width > 0 && b.height > 0 && b.top - ring >= -0.5 && b.left - ring >= -0.5 && b.bottom + ring <= window.innerHeight + 0.5 && b.right + ring <= window.innerWidth + 0.5,
+      onTop: !!hit && (hit === el || el.contains(hit)),
+      scrollY: Math.round(window.scrollY), headerTop: round1(header.top), headerBottom: round1(header.bottom), vh: window.innerHeight,
+    };
+  });
+}
+
+/** 捲動之後用鍵盤往回（Shift+Tab）把焦點移到頁首的字標：焦點要看得見（連同焦點框整個在視窗裡、沒有被蓋住）。
+    374px 以下頁首是兩列，字標那一列平常會捲走，是最容易出錯的寬度；375px 是對照。
+    opts.ready(page)：等這一頁的內容就緒。
+    opts.expect(width)：這一頁在這個寬度應該留在原地（'stay'）還是回到最上面（'top'）；不檢查就回傳 null。
+    opts.fixed：這一頁的頁首固定在上方（焦點離開字標之後，兩列的頁首要回到只固定下面那一列）。 */
+async function checkBrandFocus(env, url, where, opts = {}) {
+  const { ok } = env;
+  for (const [width, height] of [[280, 653], [320, 568], [320, 256], [360, 740], [374, 700], [375, 667]]) {
+    const { context, page } = await open(env, url, { width, height });
+    if (opts.ready) await opts.ready(page);
+    const tag = `${where} @${width}x${height}`;
+    // 先捲到下面（字標那一列已經在視窗上方），再從第一顆語言鈕出發：往回的下一個就是字標
+    await page.evaluate(() => window.scrollTo({ top: Math.min(1200, document.documentElement.scrollHeight - window.innerHeight), behavior: 'instant' }));
+    await scrollSettled(page);
+    const before = await page.evaluate(() => Math.round(window.scrollY));
+    await page.evaluate(() => document.querySelector('.lang-switch__btn').focus({ preventScroll: true }));
+    await page.keyboard.press('Shift+Tab');
+    await scrollSettled(page);
+    const f = await focusState(page);
+    ok(`nav: Shift+Tab back to the brand keeps the keyboard focus visible (whole focus ring inside the viewport, not covered) ${tag}`,
+      before >= 200 && f.brand && f.focusVisible && f.ring >= 2 && f.whole && f.onTop, JSON.stringify(Object.assign({ before }, f)));
+    const want = opts.expect ? opts.expect(width) : null;
+    if (want === 'stay') ok(`nav: showing the brand does not move the page ${tag}`, f.scrollY === before, JSON.stringify({ before, scrollY: f.scrollY }));
+    if (want === 'top') ok(`nav: the page goes back to the top to show the brand ${tag}`, f.scrollY === 0, JSON.stringify({ before, scrollY: f.scrollY }));
+    // 往前一步回到語言鈕：看得見；頁首固定的頁面，兩列的頁首回到只固定下面那一列
+    await page.keyboard.press('Tab');
+    await scrollSettled(page);
+    const g = await focusState(page);
+    const secondRowOnly = opts.fixed && width < TWO_ROWS && g.scrollY > 200;
+    ok(`nav: the next Tab reaches the language button, in view${opts.fixed && width < TWO_ROWS ? '; a scrolled two-row header shows only its second row again' : ''} ${tag}`,
+      g.lang === 'ja' && g.top >= 0 && g.bottom <= g.vh && (!secondRowOnly || (g.headerTop < 0 && g.headerBottom <= 60)), JSON.stringify(g));
     await context.close();
   }
 }
@@ -587,4 +664,136 @@ async function games(env) {
   await checkNoJs(env, url, 'games');
 }
 
-module.exports = { home, games, ITEMS };
+/* =====================================================================
+   視訊回憶頁
+   ===================================================================== */
+async function calls(env) {
+  const { ok } = env;
+  const url = env.baseUrl + 'calls.html';
+  const hrefs = ITEMS.map((i) => (i[1].startsWith('#') ? 'index.html' + i[1] : i[1]));
+  // 這一頁的照片格子由 calls.js 依資料畫出來：等它們出現再開始量
+  const ready = (page) => page.waitForFunction(() => document.querySelectorAll('.calls-tile').length > 0, null, { timeout: 10000 });
+  // 「點選單外面」點在左邊的留白：這一頁畫面中間是照片，點下去會打開放大檢視
+  const menuOpts = { outsideX: 4 };
+
+  // 首頁的導覽（拿來比對是不是同一條）
+  const homeNav = {};
+  {
+    const { context, page } = await open(env, env.baseUrl, { width: 1280 });
+    for (const lang of ['ja', 'zh']) {
+      if (lang === 'zh') await setLang(page, 'zh');
+      const s = await headerState(page);
+      homeNav[lang] = { texts: s.links.map((l) => l.text), keys: s.links.map((l) => l.key), firstLeft: s.links[0].box.l, lastRight: s.links[7].box.r, top: s.links[0].box.t, brand: s.brand, lang: s.lang };
+    }
+    await context.close();
+  }
+
+  // ---- 1. 八種寬度、兩種語言：頁首和首頁是同一條；窄畫面的選單 ----
+  for (const width of WIDTHS.concat([1024, 1100])) {
+    const { context, page } = await open(env, url, { width });
+    await ready(page);
+    for (const lang of ['ja', 'zh']) {
+      if (lang === 'zh') await setLang(page, 'zh');
+      const s = await headerState(page);
+      checkHeaderLayout(env, s, 'calls', width, lang, hrefs);
+      ok(`nav: same items, order and texts as the home page calls @${width} (${lang})`, s.links.map((l) => l.text).join('|') === homeNav[lang].texts.join('|') && s.links.map((l) => l.key).join() === homeNav[lang].keys.join(), JSON.stringify(s.links.map((l) => l.text)));
+      ok(`nav: no item is marked current (this page is not one of the eight) calls @${width} (${lang})`, s.links.every((l) => l.current === null), JSON.stringify(s.links.filter((l) => l.current).map((l) => [l.key, l.current])));
+      ok(`nav: the brand links to the top of the home page; the header is fixed like on the home page calls @${width} (${lang})`, s.brandHref === 'index.html' && s.headerPosition === 'sticky', JSON.stringify({ brand: s.brandHref, pos: s.headerPosition }));
+      if (width === 1280) ok(`nav: the row sits in the same place as on the home page calls @${width} (${lang})`, Math.abs(s.links[0].box.l - homeNav[lang].firstLeft) <= 1 && Math.abs(s.links[7].box.r - homeNav[lang].lastRight) <= 1 && Math.abs(s.links[0].box.t - homeNav[lang].top) <= 1 && Math.abs(s.brand.l - homeNav[lang].brand.l) <= 1 && Math.abs(s.lang.r - homeNav[lang].lang.r) <= 1, JSON.stringify({ calls: [s.links[0].box.l, s.links[7].box.r, s.links[0].box.t], home: homeNav[lang] }));
+      if (width < DESKTOP) await checkMenu(env, page, 'calls', width, lang, menuOpts);
+    }
+    await clean(env, page, `nav calls @${width}`);
+    await context.close();
+  }
+
+  // ---- 2. 捲動後頁首固定的方式和首頁相同；選單在捲動後的位置展開；切換語言不會跳回最上面 ----
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [768, 1024]]) {
+    const { context, page } = await open(env, url, { width, height, hasTouch: true });
+    await ready(page);
+    await page.evaluate(() => window.scrollTo({ top: 1500, behavior: 'instant' }));
+    await scrollSettled(page);
+    let s = await headerState(page);
+    const inView = (b) => b.t >= 0 && b.b <= height;
+    if (width < TWO_ROWS) ok(`nav: after scrolling only the second row (language + menu button) stays fixed calls @${width}`, s.header.t < 0 && s.header.b <= 60 && inView(s.toggle.box) && inView(s.lang) && s.brand.b <= 2, JSON.stringify({ header: s.header, toggle: s.toggle.box, brand: s.brand }));
+    else ok(`nav: after scrolling the one-row header stays fixed at the top calls @${width}`, s.headerPosition === 'sticky' && s.header.t === 0 && s.header.h <= 68 && inView(s.toggle.box) && inView(s.brand) && inView(s.lang), JSON.stringify({ header: s.header, pos: s.headerPosition }));
+    const before = s.scrollY;
+    await page.click('#site-menu-toggle');
+    await page.waitForTimeout(200);
+    s = await headerState(page);
+    ok(`menu: opens right under the fixed header when the page is scrolled, without moving the page calls @${width}`, s.toggle.expanded === 'true' && visibleLinks(s).length === 8 && Math.abs(s.list.box.t - s.header.b) <= 1.5 && before > 1000 && s.scrollY === before && visibleLinks(s).every((l) => l.box.b <= height), JSON.stringify({ list: s.list.box, header: s.header.b, before, scrollY: s.scrollY }));
+    await page.keyboard.press('Escape');
+    await setLang(page, 'zh');
+    await scrollSettled(page);
+    const after = await page.evaluate(() => Math.round(window.scrollY));
+    ok(`nav: switching language from the fixed header does not jump back to the top calls @${width}`, after > 600, String(after));
+    await context.close();
+  }
+
+  // ---- 3. 捲動後用鍵盤往回移到字標：焦點看得見，頁面留在原地（calls.css：鍵盤焦點在字標上時整個頁首留在畫面上） ----
+  await checkBrandFocus(env, url, 'calls', { ready, expect: () => 'stay', fixed: true });
+
+  // ---- 4. 很矮的視窗（放大 400% 的 320×256、橫向手機）：選單自己可以捲，最後一項也碰得到 ----
+  for (const [width, height] of [[320, 256], [667, 375]]) {
+    const { context, page } = await open(env, url, { width, height });
+    await ready(page);
+    await page.click('#site-menu-toggle');
+    await page.waitForTimeout(200);
+    await page.evaluate(() => document.querySelector('#site-menu li:last-child a').focus());
+    await page.waitForTimeout(200);
+    const r = await page.evaluate(() => { const a = document.querySelector('#site-menu li:last-child a').getBoundingClientRect(); const l = document.getElementById('site-menu'); return { top: Math.round(a.top), bottom: Math.round(a.bottom), vh: window.innerHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth, listBottom: Math.round(l.getBoundingClientRect().bottom) }; });
+    ok(`menu: in a short viewport every item can still be reached (the panel scrolls inside itself) calls @${width}x${height}`, r.top >= 0 && r.bottom <= r.vh && r.listBottom <= r.vh + 20 && r.sw <= r.iw, JSON.stringify(r));
+    await context.close();
+  }
+
+  // ---- 5. 視窗變寬：選單收起 ----
+  {
+    const { context, page } = await open(env, url, { width: 375 });
+    await ready(page);
+    await page.click('#site-menu-toggle');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForTimeout(300);
+    const s = await headerState(page);
+    ok('nav: widening the window with the menu open closes it (calls)', s.toggle.expanded === 'false' && !s.toggle.visible && visibleLinks(s).length === 8 && s.header.h <= 68, JSON.stringify({ expanded: s.toggle.expanded, h: s.header.h }));
+    await context.close();
+  }
+
+  // ---- 6. 從這一頁出發：「フォト」回到首頁的相簿，「ゲーム」到遊戲頁（八項的 href 已經在上面逐項比過） ----
+  for (const width of [375, 1280]) {
+    {
+      const { context, page } = await open(env, url, { width, reducedMotion: 'reduce' });
+      await ready(page);
+      if (width < DESKTOP) await page.click('#site-menu-toggle');
+      await page.click('#site-menu a[data-ui="navGallery"]');
+      await page.waitForFunction(() => /index\.html#gallery$/.test(location.href) && document.querySelectorAll('#gallery img').length >= 18, null, { timeout: 10000 }).catch(() => {});
+      await scrollSettled(page);
+      const r = await page.evaluate(() => { const sec = document.getElementById('gallery'); if (!sec) return { url: location.href }; const b = sec.getBoundingClientRect(); return { url: location.href, top: Math.round(b.top), header: Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom), vh: window.innerHeight, expanded: document.getElementById('site-menu-toggle').getAttribute('aria-expanded') }; });
+      ok(`nav: from the calls page, "${UI.navGallery.ja}" goes to index.html#gallery and the section is at the top of the screen @${width}`, /index\.html#gallery$/.test(r.url) && r.top >= r.header - 2 && r.top < r.vh * 0.5 && r.expanded === 'false', JSON.stringify(r));
+      await context.close();
+    }
+    {
+      const { context, page } = await open(env, url, { width });
+      await ready(page);
+      if (width < DESKTOP) await page.click('#site-menu-toggle');
+      await page.click('#site-menu a[href="games.html"]');
+      await page.waitForURL(/games\.html$/, { timeout: 8000 }).catch(() => {});
+      ok(`nav: from the calls page, the games item is an ordinary link to games.html @${width}`, /games\.html$/.test(page.url()), page.url());
+      await context.close();
+    }
+  }
+
+  // ---- 7. axe：選單展開時，淺色與深色（收起時的整頁已經在 qa-calls.js 的截圖那一節跑過） ----
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open(env, url, { width: 375, colorScheme: scheme, bypassCSP: true, reducedMotion: 'reduce' });
+    await ready(page);
+    await page.click('#site-menu-toggle');
+    await page.waitForTimeout(200);
+    await runAxe(env, page, `calls, menu open, ${scheme} @375`);
+    await page.screenshot({ path: path.join(env.outDir, `nav-menu-open-${scheme}-375.png`) });
+    await context.close();
+  }
+
+  // ---- 8. 沒有 JavaScript ----
+  await checkNoJs(env, url, 'calls');
+}
+
+module.exports = { home, games, calls, ITEMS };

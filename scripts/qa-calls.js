@@ -7,6 +7,7 @@
 // 檢查的重點：小標的寫法和網站主人指定的相同；每一組的張數與順序和資料相同；格子裡沒有圖說；
 // 版面沒有裁掉任何一張的畫面、挑到的 WebP 不比 JPEG 大；放大檢視的鍵盤、觸控與宣告；
 // 日文／中文、深色模式、各種寬度不出現橫向捲軸；CSP 實測、不連到別的網站；noindex, noimageindex；停用 JavaScript 與資料壞掉時的畫面；axe。
+// 頁首的導覽、選單與鍵盤焦點（和首頁是同一條）由 scripts/qa-nav.js 的 calls() 檢查，在最後一節呼叫。
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -508,6 +509,11 @@ function lightboxState(page) {
       const s = await frame.evaluate(() => ({ tiles: document.querySelectorAll('.calls-tile, img').length, link: (document.querySelector('.framed-notice__link') || {}).target }));
       ok('被 iframe 嵌入時不顯示照片，只留下開啟連結', s.tiles === 0 && s.link === '_top', JSON.stringify(s));
       await context.close();
+    });
+
+    /* ---------- 10. 導覽、選單與鍵盤焦點：檢查都在 scripts/qa-nav.js ---------- */
+    await step('nav', async () => {
+      await require('./qa-nav.js').calls({ browser, baseUrl, outDir, ok, report, axeSource });
     });
   } catch (e) {
     report.fail.push('runner crashed: ' + (e.stack || e.message));
