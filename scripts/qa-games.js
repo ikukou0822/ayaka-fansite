@@ -995,6 +995,20 @@ async function runAxe(page, name) {
         const loaded = (c) => { const i = c.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; };
         return { up: [cs[x], cs[y]].map((c) => c.classList.contains('is-up')), loaded: [cs[x], cs[y]].map(loaded), failed: [cs[x], cs[y]].map((c) => !!c.querySelector('.memory-card__face.is-failed')) };
       }, [a, b]);
+      // 在頁面裡等翻開的兩張牌都換成說明文字（最多 limit 毫秒），等到的那一刻就回傳和 pair() 相同的狀態；等不到就回傳當時的狀態。
+      // 等和讀是同一次：載入失敗的記號只放在翻開的牌上，分成兩次去問的話，中間隔太久牌已經翻回去、記號也拿掉了。
+      const pairWhenFailed = (page, a, b, limit) => page.evaluate(([x, y, ms]) => new Promise((resolve) => {
+        const cs = Array.from(document.querySelectorAll('.memory-card'));
+        const loaded = (c) => { const i = c.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; };
+        const read = () => ({ up: [cs[x], cs[y]].map((c) => c.classList.contains('is-up')), loaded: [cs[x], cs[y]].map(loaded), failed: [cs[x], cs[y]].map((c) => !!c.querySelector('.memory-card__face.is-failed')) });
+        const started = performance.now();
+        const tick = () => {
+          const state = read();
+          if ((state.failed[0] && state.failed[1]) || performance.now() - started >= ms) { resolve(state); return; }
+          window.setTimeout(tick, 20);
+        };
+        tick();
+      }), [a, b, limit]);
       // 在頁面裡記下「兩張都翻開而且照片都出現」到「翻回去」之間有多久
       const watchPair = (page, a, b) => page.evaluate(([x, y]) => {
         const cs = Array.from(document.querySelectorAll('.memory-card'));
@@ -1071,7 +1085,9 @@ async function runAxe(page, name) {
         const { a, b } = await makeMismatch(page);
         const turns = (await statusState(page)).turns;
         const shown = await page.waitForFunction(() => !document.querySelector('#memory-error').hidden, null, { timeout: FAIL_AFTER + 6000 }).then(() => true).catch(() => false);
-        const mid = await pair(page, a, b);
+        // 提示在「任何一張」照片失敗時就會出現；翻開的這兩張，各自的照片可能晚一點才失敗（電腦忙的時候差得更多）。
+        // 所以等兩張都換成說明文字再看（pairWhenFailed）；等不到的話，下面那一項照樣失敗。判斷條件沒有改。
+        const mid = await pairWhenFailed(page, a, b, 6000);
         ok('slow photos: when the photos fail while waiting, the notice appears and the open cards show their captions', shown && mid.failed[0] && mid.failed[1], JSON.stringify(mid));
         const back = await waitPairBack(page, a, b, MISMATCH_MS + 6000);
         ok('slow photos: after a failure the cards still turn back and the game goes on', back && (await statusState(page)).turns === turns);
