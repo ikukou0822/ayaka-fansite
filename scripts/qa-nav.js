@@ -380,6 +380,9 @@ async function home(env) {
     await context.close();
   }
 
+  // ---- 3b. 捲動後用鍵盤往回移到字標：焦點看得見（374px 以下頁面會捲回最上面，app.js 的 revealHeader；375px 以上字標本來就在畫面上，頁面不動） ----
+  await checkBrandFocus(env, url, 'home', { expect: (width) => (width < TWO_ROWS ? 'top' : 'stay'), fixed: true });
+
   // ---- 4. 很矮的視窗（放大 400% 的 320×256、橫向手機）：選單自己可以捲，最後一項也碰得到 ----
   for (const [width, height] of [[320, 256], [667, 375]]) {
     const { context, page } = await open(env, url, { width, height });
@@ -633,6 +636,9 @@ async function games(env) {
       await context.close();
     }
   }
+
+  // 捲動後用鍵盤往回移到字標：這一頁的頁首不固定，瀏覽器自己會把頁面捲到看得見字標的位置
+  await checkBrandFocus(env, url, 'games', { ready: (page) => page.waitForFunction(() => document.querySelectorAll('.memory-card').length > 0, null, { timeout: 10000 }) });
 
   // 視窗變寬：選單收起
   {
