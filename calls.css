@@ -36,6 +36,15 @@
 .calls__lead:empty { min-height: 1.8em; }
 .calls__back { margin-top: var(--space-6); }
 
+/* ---------- 頁首：窄畫面的鍵盤焦點 ----------
+   374px 以下頁首是兩列，捲動後字標那一列在視窗上方（styles.css 的 .site-header { top }）。
+   鍵盤焦點在字標上的時候，整個頁首留在畫面上，焦點才看得見；焦點離開就回到只固定下面那一列。
+   頁面不捲動，也不用計時器。首頁的做法是捲回最上面（app.js 的 revealHeader）。
+   不支援 :has() 的舊瀏覽器維持原樣。 */
+@media (max-width: 374px) {
+  .calls-page .site-header:has(.brand:focus-visible) { top: 0; }
+}
+
 /* ---------- 每一通一組 ---------- */
 .calls-group + .calls-group {
   margin-top: var(--space-6);

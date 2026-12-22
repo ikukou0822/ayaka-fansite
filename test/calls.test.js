@@ -331,6 +331,15 @@ test('calls.js：不用 innerHTML、eval 等寫法；只儲存語言設定；不
   }
 });
 
+test('窄畫面的頁首：鍵盤焦點在字標上時整個頁首留在畫面上（calls.css 的一條規則，不靠程式捲動頁面）', () => {
+  const css = read('calls.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /@media \(max-width: 374px\) \{\s*\.calls-page \.site-header:has\(\.brand:focus-visible\) \{ top: 0; \}\s*\}/);
+  // 斷點和 styles.css 把頁首排成兩列的那一段相同；規則掛在 <body class="calls-page"> 底下，不影響其他頁面
+  assert.match(read('styles.css'), /@media \(max-width: 374px\) \{\s*\.site-menu-host \.site-header__inner \{/);
+  assert.match(read('calls.html'), /<body class="calls-page">/);
+  assert.doesNotMatch(code('calls.js'), /scrollTo|scrollIntoView|scrollBy/, '這一頁的程式不捲動頁面');
+});
+
 test('calls.css：照片不裁切、不加陰影與漸層；這一頁的樣式不寫進 styles.css（首頁只多一個入口連結）', () => {
   const css = read('calls.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(css, /:root/);
