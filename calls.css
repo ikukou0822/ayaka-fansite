@@ -154,6 +154,155 @@
   }
 }
 
+/* ---------- 短片（無聲）----------
+   短片不在格子裡播：格子裡的照片不加任何記號。入口是每一通張數下面的一顆文字按鈕，
+   以及放大檢視裡對應那張照片下面的播放鈕。影片只在按下時才建立與下載（calls.js）。 */
+
+/* 張數下面的文字按鈕：只有文字，沒有圖示、色塊或外框；旁邊的小字是長度與「無聲」 */
+.calls-group__clip { margin-top: var(--space-1); }
+.calls-group__clip-btn {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.7em;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: var(--step--1);
+  letter-spacing: 0.04em;
+}
+.calls-group__clip-label {
+  color: var(--accent-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+.calls-group__clip-btn:hover .calls-group__clip-label { text-decoration-thickness: 2px; }
+.calls-group__clip-meta {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 放大檢視裡，有短片的那張照片下面：播放鈕（膠囊形，和放大檢視的其他按鈕同一套顏色）、
+   長度與「無聲」的小字、載入中或失敗時的一行字（一般文字，不做成膠囊） */
+.calls-clip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 0.8em;
+  margin-top: var(--space-2);
+}
+.calls-clip[hidden] { display: none; }
+.calls-clip__btn {
+  min-width: 8em;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--lightbox-line);
+  border-radius: 999px;
+  background: var(--lightbox-btn);
+  color: var(--lightbox-fg);
+  font-size: var(--step--1);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  transition: background-color 0.2s ease;
+}
+.calls-clip__btn:hover { background: var(--lightbox-btn-hover); }
+.calls-clip__meta {
+  color: var(--lightbox-fg-3);
+  font-size: var(--step--2);
+  font-variant-numeric: tabular-nums;
+}
+/* 載入中或失敗的那一行字出現時，顯示在「秒數與無聲」的位置上：這一列的高度盡量不變，上面的照片才不會跟著跳動
+   （很窄的畫面裡，失敗的那一行字與按鈕的字比較長，會多一行） */
+.calls-clip__status {
+  color: var(--lightbox-fg-2);
+  font-size: var(--step--2);
+}
+.calls-clip__status:empty { display: none; }
+.calls-clip.has-status .calls-clip__meta { display: none; }
+
+/* 影片蓋在照片上同一個位置：大小由 calls.js 用 width／height 屬性對齊照片量到的大小，這裡只負責置中。
+   有畫面可以顯示時才出現（.is-shown），其餘時候看到的是底下的照片。
+   照片與影片之間直接切換，不做淡入淡出：短片的取景和照片相近但不完全相同，疊在一起漸變會看到兩個影像。 */
+/* 只有「有短片的那張照片」才把照片那一區設成定位的容器（.has-clip 由 calls.js 加上）：沒有短片的照片，畫面和加上短片之前完全相同。
+   定位之後，照片的陰影會畫在後面的文字上面，所以日期與播放鈕那一塊也跟著定位，疊放的順序才和原本一樣（文字在陰影上面）。 */
+.calls-page .lightbox.has-clip .lightbox__stage { position: relative; }
+.calls-page .lightbox.has-clip .lightbox__caption { position: relative; }
+.calls-clip__video {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  margin: auto;
+  border-radius: 10px;
+  object-fit: cover;
+  visibility: hidden;
+}
+.calls-clip__video.is-shown {
+  visibility: visible;
+  cursor: pointer;
+}
+/* 矮又窄的視窗：放大檢視平常是可以上下捲動的大照片（styles.css），播放鈕在照片下面。
+   有短片的那張照片如果也這樣排，按下播放後焦點到了按鈕上，畫面只剩照片的下緣，看不到影片。
+   所以只有這種照片換一種排法，讓整支影片和播放鈕同時在畫面裡；沒有短片的照片維持原本的排法。
+   高度 400 到 479px（例如小尺寸的 iPhone 直拿、瀏覽器的工具列展開時）：照片縮到整個畫面放得下。
+   216px 大約是字級 100% 時上面的張數、下面的日期、播放鈕與三顆按鈕加起來的高度（留了一點餘裕）；文字放大時放不下，放大檢視可以上下捲動。
+   高度用 dvh（實際看得見的高度）：iPhone 的工具列展開時，vh 算的是工具列收起來之後的高度，會多算幾十 px。不支援 dvh 的瀏覽器用前一行的 vh。
+   寬度寫成 479.98px、下面那一段的高度寫成 399.98px：頁面縮放之後視窗的大小會有小數，兩段之間、以及和 styles.css 橫向版面（480px 起）之間才不會留下都不適用的縫隙。 */
+@media (max-height: 479px) and (max-width: 479.98px) {
+  .calls-page .lightbox.has-clip .lightbox__img { width: auto; max-width: 100%; max-height: calc(100vh - 216px); max-height: calc(100dvh - 216px); }
+  /* 放大檢視的照片載不到的時候（.still-failed 由 calls.js 加上）：壞掉的圖在有的瀏覽器只剩一行替代文字的高度，影片會跟著縮得很小。
+     這時候替照片那一區留一塊高度，影片才有地方放。照片正常載入時不套用，版面不變 */
+  .calls-page .lightbox.has-clip.still-failed .lightbox__stage { min-height: min(35vw, calc(100vh - 132px)); min-height: min(35vw, calc(100dvh - 132px)); }
+}
+/* 高度不到 400px（例如把頁面放大到 400% 的 320×256）：直排放不下，改成「照片在左、日期與播放鈕在右」（寫在後面，蓋過上面那一段）。 */
+@media (max-height: 399.98px) and (max-width: 479.98px) {
+  /* 放得下的時候把中間撐滿（三顆按鈕在最下面）；放不下的時候（文字放大、視窗更矮）不壓縮內容，放大檢視可以上下捲動 */
+  .calls-page .lightbox.has-clip .lightbox__figure {
+    flex: 1 0 auto;
+    flex-direction: row;
+    justify-content: center;
+    gap: var(--space-2);
+  }
+  .calls-page .lightbox.has-clip .lightbox__stage { flex: 0 1 auto; width: auto; }
+  .calls-page .lightbox.has-clip .lightbox__img { width: auto; max-width: 44vw; max-height: calc(100vh - 124px); max-height: calc(100dvh - 124px); }
+  .calls-page .lightbox.has-clip .lightbox__caption { flex: 1 1 0; min-width: 0; padding: 0; text-align: left; }
+  .calls-page .lightbox.has-clip .calls-clip { justify-content: flex-start; }
+  /* 右邊那一欄很窄：按鈕不設最小寬度，文字放大時才不會超出畫面 */
+  .calls-page .lightbox.has-clip .calls-clip__btn { min-width: 0; max-width: 100%; }
+  /* 最矮的畫面捲到播放鈕時，焦點框畫在按鈕內，避開底部的三個導覽按鈕。 */
+  .calls-page .lightbox.has-clip .calls-clip__btn:focus-visible { outline-offset: -5px; }
+}
+
+/* 矮視窗的放大檢視可以上下捲動，三顆按鈕固定在最下面。播放鈕被捲進畫面時（例如焦點移到它上面），下面留出那三顆按鈕的高度，才不會被蓋住 */
+@media (max-height: 479px) {
+  .calls-page .lightbox.has-clip .calls-clip__btn { scroll-margin-bottom: 84px; }
+  /* 圖片請求很快失敗時，WebKit 的替代文字可能還沒排版，影片仍需要可量測的寬度。 */
+  .calls-page .lightbox.has-clip.still-failed .lightbox__stage { min-width: min(30vw, 112px); }
+}
+
+/* 有短片的照片，日期下面多了播放鈕那一列，照片能用的高度變少。
+   窄畫面（放大檢視是直排的）在這幾張照片不顯示最下面那一行操作提示：文字放大時那一行很高，留著的話照片會被壓得比格子裡的縮圖還小。
+   上一張、下一張與關閉的按鈕都還在，沒有短片的照片照常顯示提示。 */
+@media (max-width: 899.98px) {
+  .calls-page .lightbox.has-clip .lightbox__hint { display: none; }
+}
+/* 寬畫面：提示固定在最下面，日期那一塊替它留了 42px（一行字的高度，styles.css）。文字放大時提示會變高，
+   有短片的照片最下面是播放鈕，留的空間跟著字級變大，提示才不會壓在按鈕上。字級 100% 時算出來仍然是 42px。 */
+@media (min-width: 900px) and (min-height: 480px) {
+  .calls-page .lightbox.has-clip .lightbox__caption { padding-bottom: max(42px, calc(19px + 1.77 * var(--step--2))); }
+  /* 提示原本只用到畫面的一半寬（從 left: 50% 起算），文字放大時會折成兩行、蓋到播放鈕。
+     有短片的照片改成整行寬，維持一行；它只是說明文字，不攔截點按 */
+  .calls-page .lightbox.has-clip .lightbox__hint { box-sizing: border-box; width: 100%; pointer-events: none; }
+}
+
+/* 橫向的矮視窗：放大檢視的日期在照片右邊、靠左排（styles.css），播放鈕那一列跟著靠左 */
+@media (max-height: 479px) and (min-width: 480px) and (orientation: landscape) {
+  .calls-clip { justify-content: flex-start; }
+}
+
 @media (min-width: 600px) {
   .calls { --calls-cols: 4; --calls-gap: 14px; }
 }
@@ -170,6 +319,6 @@
 }
 
 @media print {
-  .calls__back { display: none; }
+  .calls__back, .calls-group__clip { display: none; }
   .calls-tile { break-inside: avoid; }
 }

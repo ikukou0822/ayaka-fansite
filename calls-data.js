@@ -23,7 +23,14 @@
      ★ 這些照片交到網站之前就裁切過，一部分還去掉了通話介面的光暈或陰影（README「視訊回憶頁」）：
        任何文字都不要把它們寫成「未加工」「無修圖」或「原圖」。
      新增一批照片的步驟見 README 的「視訊回憶頁」。
-   - 改完請執行 node --test（會檢查檔案存在、尺寸相符、WebP 沒有放大、順序與張數）。
+   - 短片（無聲）：照片可以多一個選填的 clip 欄位，表示「這張照片有一支對應的短片」。每一通最多一支。
+       clip: { src, width, height, duration（秒）, bytes（檔案大小）, alt_ja, alt_zh }
+     檔案是照片的檔名換成 .mp4（photos/calls/xxx.mp4），只留到編號；width、height、duration、bytes 要和檔案實際的相同。
+     alt_ja／alt_zh 是短片的文字說明，給螢幕閱讀器用，頁面上不顯示：★ 一樣只描述看得到的動作，不寫她說了什麼。
+     短片要符合的規格（一條 H.264 視訊軌、沒有音軌與中繼資料、3 到 10 秒、2.5 MB 以下）寫在 README「視訊回憶頁」的「之後怎麼加一支短片」；
+     放進來之前先跑 node scripts/mp4-check.js photos/calls/xxx.mp4，並把 SHA-256 記進 test/calls-clip-sha256.json。
+     ★ 短片是從螢幕錄影裁出來、去掉聲音、重新編碼過的：一樣不要寫成「未加工」「無修圖」或「原始影片」。
+   - 改完請執行 node --test（會檢查檔案存在、尺寸相符、WebP 沒有放大、順序與張數，以及短片的結構）。
    ===================================================================== */
 window.CALLS_DATA = {
   groups: [
@@ -48,7 +55,8 @@ window.CALLS_DATA = {
         { src: 'photos/calls/ayaka_1217_12.jpg', width: 1200, height: 1600, alt_ja: '満面の笑顔', alt_zh: '燦爛的笑容' },
         { src: 'photos/calls/ayaka_1217_13.jpg', width: 1200, height: 1600, alt_ja: '親指を立てる', alt_zh: '比讚' },
         { src: 'photos/calls/ayaka_1217_14.jpg', width: 1200, height: 1600, alt_ja: '胸の前で両手を合わせる', alt_zh: '雙手在胸前合起' },
-        { src: 'photos/calls/ayaka_1217_15.jpg', width: 1200, height: 1600, alt_ja: '両手でハートを作る', alt_zh: '雙手比愛心' },
+        { src: 'photos/calls/ayaka_1217_15.jpg', width: 1200, height: 1600, alt_ja: '両手でハートを作る', alt_zh: '雙手比愛心',
+          clip: { src: 'photos/calls/ayaka_1217_15.mp4', width: 720, height: 960, duration: 5.3, bytes: 1097114, alt_ja: '両手でハートを作り、手を下ろして笑う', alt_zh: '雙手比愛心，放下手後笑開' } },
         { src: 'photos/calls/ayaka_1217_16.jpg', width: 1200, height: 1600, alt_ja: '目を細めて笑う', alt_zh: '笑得眼睛彎彎' },
         { src: 'photos/calls/ayaka_1217_17.jpg', width: 1200, height: 1600, alt_ja: '口を大きく開けて笑う', alt_zh: '張嘴大笑' },
         { src: 'photos/calls/ayaka_1217_18.jpg', width: 1200, height: 1600, alt_ja: '笑顔で手を振る', alt_zh: '笑著揮手' }
@@ -72,7 +80,8 @@ window.CALLS_DATA = {
         { src: 'photos/calls/ayaka_1215_c2_14.jpg', width: 825, height: 1100, alt_ja: '首をかしげて笑う', alt_zh: '歪頭笑' },
         { src: 'photos/calls/ayaka_1215_c2_05.jpg', width: 825, height: 1100, alt_ja: '満面の笑顔', alt_zh: '燦爛的笑容' },
         { src: 'photos/calls/ayaka_1215_c2_06.jpg', width: 825, height: 1100, alt_ja: 'イヤホンに手を添える', alt_zh: '手扶著耳機' },
-        { src: 'photos/calls/ayaka_1215_c2_07.jpg', width: 748, height: 736, alt_ja: '指でOKサインを作る', alt_zh: '比 OK 手勢' },
+        { src: 'photos/calls/ayaka_1215_c2_07.jpg', width: 748, height: 736, alt_ja: '指でOKサインを作る', alt_zh: '比 OK 手勢',
+          clip: { src: 'photos/calls/ayaka_1215_c2_07.mp4', width: 732, height: 720, duration: 3.6, bytes: 1009304, alt_ja: 'うなずいて、指でOKサインを作る', alt_zh: '點頭後比 OK 手勢' } },
         { src: 'photos/calls/ayaka_1215_c2_08.jpg', width: 755, height: 1006, alt_ja: 'やわらかい笑顔', alt_zh: '溫柔的笑容' },
         { src: 'photos/calls/ayaka_1215_c2_09.jpg', width: 755, height: 1006, alt_ja: 'ほほえみながら手を振る', alt_zh: '微笑著揮手' }
       ]
@@ -92,7 +101,8 @@ window.CALLS_DATA = {
         { src: 'photos/calls/ayaka_1215_c1_13.jpg', width: 825, height: 1100, alt_ja: '笑顔', alt_zh: '笑容' },
         { src: 'photos/calls/ayaka_1215_c1_05.jpg', width: 825, height: 1100, alt_ja: '口をすぼめた表情', alt_zh: '嘟嘴的表情' },
         { src: 'photos/calls/ayaka_1215_c1_06.jpg', width: 825, height: 1100, alt_ja: '口を開けて驚いた表情', alt_zh: '張嘴驚訝的表情' },
-        { src: 'photos/calls/ayaka_1215_c1_07.jpg', width: 825, height: 1100, alt_ja: '手で口元を覆う', alt_zh: '用手摀住嘴' },
+        { src: 'photos/calls/ayaka_1215_c1_07.jpg', width: 825, height: 1100, alt_ja: '手で口元を覆う', alt_zh: '用手摀住嘴',
+          clip: { src: 'photos/calls/ayaka_1215_c1_07.mp4', width: 720, height: 960, duration: 6.2, bytes: 1449597, alt_ja: '手で口元を覆い、手を下ろして笑う', alt_zh: '用手摀住嘴，放下手後笑開' } },
         { src: 'photos/calls/ayaka_1215_c1_08.jpg', width: 825, height: 1100, alt_ja: '目を細めて笑う', alt_zh: '笑得眼睛彎彎' },
         { src: 'photos/calls/ayaka_1215_c1_09.jpg', width: 825, height: 1100, alt_ja: '満面の笑顔', alt_zh: '燦爛的笑容' },
         { src: 'photos/calls/ayaka_1215_c1_10.jpg', width: 755, height: 1006, alt_ja: '目を丸くして口を開ける', alt_zh: '睜大眼睛、張著嘴' },

@@ -16,7 +16,7 @@ window.SITE_DATA = {
   site: {
     defaultLang: 'ja',                       // 預設語言：'ja' 或 'zh'
     storageKey: 'ayaka-fansite:lang',        // 記住語言用的 localStorage 鍵名
-    lastUpdated: '2026-12-20',               // 頁尾「最後更新」日期（YYYY-MM-DD）
+    lastUpdated: '2026-12-23',               // 頁尾「最後更新」日期（YYYY-MM-DD）
     birthday: { year: 2003, month: 6, day: 20 }, // 生日（以日本時間計算）
     url: 'https://ikukou0822.github.io/ayaka-fansite/', // 網站網址（分享預覽用；index.html、letter.html、games.html、calls.html 的 canonical 與 og: 標籤，還有 404.html 裡的路徑，也要一起改）
     // 「合言葉のページ」（私密區）的網址：把 backend/ 裡訪客端的 https 網址填在這裡，
@@ -161,6 +161,23 @@ window.SITE_DATA = {
     // 不是視訊截圖的照片（從官方合照裁出的 AYAKA）：照片旁邊的註記，以及放大檢視時的日期標籤
     callsOfficialNote: { ja: '公式のツーショット写真より', zh: '裁自官方合照' },
     callsOfficialCaptionDate: { ja: '{date} 公式のツーショット写真より', zh: '{date}，裁自官方合照' },
+    // 短片（無聲）：有短片的那一通，張數下面有一顆文字按鈕；放大檢視裡對應的那張照片下面也有一顆播放鈕（字會依狀態換）。
+    // 按鈕的字依狀態換：播放 → 暫停 → 播完之後「再播一次」；載入失敗時「重新載入」（和小遊戲照片載入失敗時的說法相同）。
+    // callsClipMeta 接在按鈕旁邊，讓人按之前就知道長度與沒有聲音；{seconds} 會換成秒數（四捨五入到整數）。
+    callsClipPlay:   { ja: '動画を再生', zh: '播放短片' },
+    callsClipPause:  { ja: '一時停止', zh: '暫停' },
+    callsClipReplay: { ja: 'もう一度再生', zh: '再播一次' },
+    callsClipRetry:  { ja: 'もう一度読み込む', zh: '重新載入' },
+    callsClipMeta:   { ja: '{seconds}秒・音声なし', zh: '{seconds} 秒，無聲' },
+    // 放大檢視的日期那一行，短片顯示在畫面上的時候用這一句（平常是 callPhotoCaptionDate，中文寫的是「視訊截圖」）
+    callsClipCaptionDate: { ja: '{date} ビデオ通話', zh: '{date}，視訊通話' },
+    // 畫面上的一行字：載入中、載入失敗（照片會留著）
+    callsClipLoading: { ja: '読み込み中…', zh: '載入中…' },
+    callsClipError:  { ja: '動画を読み込めませんでした。', zh: '短片沒有載入成功。' },
+    // 唸給螢幕閱讀器聽的狀態（畫面上看不到）
+    callsClipPlaying: { ja: '動画を再生しています', zh: '短片播放中' },
+    callsClipPaused: { ja: '一時停止しました', zh: '已暫停' },
+    callsClipEnded:  { ja: '動画が終わりました', zh: '短片播放完畢' },
     lightboxLabel:   { ja: '写真の拡大表示', zh: '照片放大檢視' },
     lightboxClose:   { ja: '閉じる', zh: '關閉' },
     lightboxPrev:    { ja: '前の写真', zh: '上一張' },

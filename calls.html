@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
+  <!-- 這一頁的 CSP 比其他頁面多一項 media-src 'self'：只有這一頁有短片，而且只播放同站的檔案（node --test 會核對只多這一項）。 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -81,7 +82,8 @@
 
   <main id="main" class="calls" tabindex="-1">
     <!-- 這一頁由上而下：頁面標題與一句說明 → 每一通視訊一組（新的在上：小標、張數、照片）→ 回到相簿的連結。
-         每一組的內容由 calls.js 依 calls-data.js（以及 data.js 的 callPhotos）畫出來；格子裡只有照片，沒有圖說。 -->
+         每一組的內容由 calls.js 依 calls-data.js（以及 data.js 的 callPhotos）畫出來；格子裡只有照片，沒有圖說。
+         有短片的那一通，張數下面多一顆文字按鈕（播放短片）；短片在對應那張照片的放大檢視裡播，按了才下載。 -->
     <header class="calls__head">
       <h1 class="calls__title" data-ui="galleryCallTitle"></h1>
       <p class="calls__lead" data-ui="galleryCallLead"></p>
@@ -103,11 +105,15 @@
     </div>
   </footer>
 
-  <!-- 放大檢視（燈箱）：寫法和首頁相同，樣式共用 styles.css。這一頁的照片沒有圖說，所以照片下面只有日期標籤。 -->
+  <!-- 放大檢視（燈箱）：寫法和首頁相同，樣式共用 styles.css。這一頁的照片沒有圖說，所以照片下面只有日期標籤。
+       有短片的那張照片，日期標籤下面多一列（#lightbox-clip）：播放鈕、長度與「無聲」的說明、載入中或失敗時的一行字。
+       沒有短片的照片這一列是 hidden。<video> 不寫在這裡：按下播放時才由 calls.js 建立，在那之前不會請求影片檔。
+       短片的狀態（載入中、播放中、已暫停、播完、失敗）寫進 #lightbox-clip-live；照片的「第幾張」仍然在 #lightbox-status。 -->
   <dialog class="lightbox" id="lightbox" data-ui-aria-label="lightboxLabel" tabindex="-1">
     <div class="lightbox__bar">
       <p class="lightbox__counter" id="lightbox-counter" aria-hidden="true"></p>
       <p class="visually-hidden" id="lightbox-status" aria-live="polite" aria-atomic="true"></p>
+      <p class="visually-hidden" id="lightbox-clip-live" aria-live="polite" aria-atomic="true"></p>
     </div>
     <figure class="lightbox__figure">
       <div class="lightbox__stage" id="lightbox-stage">
@@ -118,6 +124,12 @@
       </div>
       <figcaption class="lightbox__caption">
         <span class="lightbox__caption-date" id="lightbox-date"></span>
+        <span class="calls-clip" id="lightbox-clip" hidden>
+          <button type="button" class="calls-clip__btn" id="lightbox-clip-btn" aria-describedby="lightbox-clip-meta lightbox-clip-desc"></button>
+          <span class="calls-clip__meta" id="lightbox-clip-meta"></span>
+          <span class="calls-clip__status" id="lightbox-clip-status"></span>
+          <span class="visually-hidden" id="lightbox-clip-desc"></span>
+        </span>
       </figcaption>
     </figure>
     <p class="lightbox__hint lightbox__hint--keys" data-ui="lightboxHint"></p>

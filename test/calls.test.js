@@ -2,7 +2,7 @@
 // calls-data.js 的每一組與每張照片（檔名只到編號、檔案存在、尺寸相符、日文中文的替代文字）、
 // 公開的 JPEG 匯入之後沒有再被改過（SHA-256）、WebP 沒有放大（每個檔名裡的數字就是實際的寬度）、photos/calls/ 裡沒有多餘的檔案、
 // calls.html 的安全設定（含 noindex, noimageindex）與導覽、首頁的入口。瀏覽器裡的行為由 scripts/qa-calls.js 檢查；
-// 「圖片不帶 C2PA 或其他中繼資料」由 test/images.test.js 檢查。
+// 「圖片不帶 C2PA 或其他中繼資料」由 test/images.test.js 檢查；短片（照片上的 clip 欄位與 .mp4 檔案）由 test/clips.test.js 檢查。
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -198,6 +198,7 @@ test('WebP：只有比 JPEG 窄的尺寸才有檔案（不放大），檔名裡�
     assert.ok(fs.existsSync(full), `找不到 ${stem}-full.webp`);
     assert.deepEqual(webpSize(full), { width: photo.width, height: photo.height }, `${stem}-full.webp 要和 JPEG 一樣大`);
     expected.push(`${stem}-full.webp`);
+    if (photo.clip) { expected.push(path.basename(photo.clip.src)); }   // 這張照片的短片（規則在 test/clips.test.js）
   }
   // photos/calls/ 裡只有這些檔案：沒有 manifest.json、README.md（裡面有影片檔名與私人的說明）或其他東西
   assert.deepEqual(fs.readdirSync(DIR).sort(), expected.sort());
@@ -243,10 +244,14 @@ test('這一頁的介面文字：日文與中文都有、{佔位符} 都在；�
   assert.match(DATA.footer.photoNotice.zh, /除另有註明者外/);
 });
 
-test('calls.html：CSP 和首頁完全相同；沒有行內 script、style、事件屬性；只載入同站的檔案', () => {
+test('calls.html：CSP 和首頁相同，只多一項 media-src \'self\'（短片）；沒有行內 script、style、事件屬性；只載入同站的檔案', () => {
   const csp = (html) => { const m = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/); assert.ok(m, '找不到 CSP'); return m[1]; };
   const calls = read('calls.html');
-  assert.equal(csp(calls), csp(read('index.html')));
+  const home = csp(read('index.html'));
+  // 這一頁有短片，所以多允許「播放同站的影片」這一項；其餘每一項都和首頁相同，其他頁面也都沒有 media-src
+  assert.ok(home.includes("img-src 'self'; manifest-src 'self';"), '首頁的 CSP 寫法變了，這個測試要跟著改');
+  assert.equal(csp(calls), home.replace("img-src 'self'; ", "img-src 'self'; media-src 'self'; "));
+  for (const page of ['index.html', 'games.html', 'letter.html', '404.html']) { assert.doesNotMatch(csp(read(page)), /media-src/, `${page} 沒有短片，CSP 不該有 media-src`); }
   assert.match(csp(calls), /require-trusted-types-for 'script'; trusted-types 'none'$/);
   assert.match(calls, /<meta name="referrer" content="no-referrer">/);
   // 網站主人 2026-12-19 決定：這一頁不讓搜尋引擎收錄，頁面上的圖片也不要收錄（noindex, noimageindex）；
@@ -390,8 +395,35 @@ test('沒有 JavaScript 時：這一頁只留下提示與字標（nojs.css 把 .
 test('不能動的東西沒有被動到：site.roomUrl 仍是 null；公開的檔案裡沒有來源資料夾的說明檔', () => {
   assert.equal(DATA.site.roomUrl, null);
   assert.ok(!fs.existsSync(path.join(DIR, 'manifest.json')) && !fs.existsSync(path.join(DIR, 'README.md')));
-  // 原始影片的檔名只出現在來源資料夾的 manifest.json 裡，不可以帶進 repo
-  for (const file of ['calls-data.js', 'calls.js', 'calls.html', 'test/calls-jpeg-sha256.json', 'scripts/import_call_stills.py', 'scripts/make_call_images.py']) {
-    assert.doesNotMatch(read(file), /\.mp4|\.mov|video_time|有聲|原音/, file);
+  // 原始影片的檔名只出現在來源資料夾的 manifest.json 裡，不可以帶進 repo。
+  // 和短片無關的檔案，完全不該提到影片檔。
+  for (const file of ['test/calls-jpeg-sha256.json', 'scripts/import_call_stills.py', 'scripts/make_call_images.py']) {
+    const text = read(file);
+    assert.doesNotMatch(text, /video_time|有聲|原音/, file);
+    assert.doesNotMatch(text, /\.(?:mp4|mov|m4v|webm|mkv|avi)\b/i, `${file} 不該提到影片檔`);
+  }
+  // 會提到短片的檔案（含說明文件、測試與檢查腳本）：提到的影片檔名只能是公開的那種只到編號的檔名，
+  // 或說明用的 xxx.mp4、短片.mp4、*.mp4、單獨一個「.mp4」。
+  // 做法：副檔名往前一直到空白為止都算同一串，從最後一個斜線、引號或「開」括號之後算起，整串都要符合。
+  // 所以編號後面還接著別的字、或以括號結尾的檔名都過不了；寫說明時，檔名或「.mp4」前面請留空白或用引號包起來。
+  // 短片沒有聲音，「有聲」「原音」這類字也不該出現在資料與程式裡。
+  const mentions = ['calls-data.js', 'calls.js', 'calls.html', 'calls.css', 'data.js', 'test/calls-clip-sha256.json', 'test/clips.test.js', 'test/images.test.js', 'scripts/qa-calls.js', 'scripts/mp4-check.js', 'README.md', 'DESIGN.md', 'SECURITY.md'];
+  if (fs.existsSync(path.join(ROOT, 'test/mp4-check.test.js'))) { mentions.push('test/mp4-check.test.js'); }
+  const allowed = /^(?:ayaka_\d{4}(?:_c\d)?_\d{2}|xxx|短片|\*)?\.(?:mp4|mov|m4v|webm|mkv|avi)$/i;
+  for (const file of mentions) {
+    const text = read(file);
+    assert.doesNotMatch(text, /video_time/, file);
+    if (['calls-data.js', 'calls.js', 'calls.html', 'test/calls-clip-sha256.json'].includes(file)) { assert.doesNotMatch(text, /有聲|原音/, file);}
+    const message = (seen) => `${file}：影片的檔名只能是公開的短片（ayaka_月日[_c第幾通]_編號.mp4），不要寫出來源的檔名（看到的是「${seen}」）`;
+    for (const m of text.matchAll(/\S*\.(?:mp4|mov|m4v|webm|mkv|avi)\b/gi)) {
+      if (m[0][m[0].lastIndexOf('.') - 1] === '\\') { continue; }   // 「\.mp4」是程式裡的正規表示式，下面另外看
+      // 檔名從最後一個斜線、引號或「開」括號之後算起；結尾的括號留著，所以以括號結尾的檔名過不了
+      const name = m[0].split(/[\/`'"‘“(（「『《〈\[{<=:：,，、。;；|]/).pop();
+      assert.match(name, allowed, message(m[0]));
+    }
+    // 正規表示式裡的「\.mp4」：前面連著的字（到斜線、括號或其他正規表示式的符號為止）也只能是那幾種
+    for (const m of text.matchAll(/([^\s'"`\/()|^$\[\]{}*+?\\]*)\\\.(?:mp4|mov|m4v|webm|mkv|avi)\b/gi)) {
+      assert.match(m[1], /^(?:|xxx|短片|ayaka_\d{4}(?:_c\d)?_\d{2})$/, message(m[0]));
+    }
   }
 });

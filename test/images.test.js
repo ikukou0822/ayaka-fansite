@@ -12,6 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { inspectMp4 } = require('../scripts/mp4-check.js');
 
 const ROOT = path.join(__dirname, '..');
 const DIRS = ['photos', 'icons'];
@@ -110,8 +111,14 @@ test('公開的圖片都不帶 C2PA 或其他中繼資料（photos/、icons/ 裡
     if (problems.length) { dirty.push(`${file}：${[...new Set(problems)].join('、')}`); }
   }
   assert.deepEqual(dirty, [], '這些圖片帶有不該公開的資料。視訊回憶頁的照片請用 scripts/import_call_stills.py 匯入（會去掉 C2PA）；其他照片用 scripts/import_photos.py');
-  // 這兩個資料夾裡除了圖片，只有兩份對照用的 JSON；出現別種檔案時要先決定怎麼檢查它
-  const others = files.filter((f) => !CHECKS[path.extname(f).toLowerCase()]);
+  // 短片（.mp4）：同樣只能有播放影像需要的資料——沒有音軌、沒有地點／裝置／日期等中繼資料（scripts/mp4-check.js；細部的規則在 test/clips.test.js）
+  const clips = files.filter((f) => path.extname(f).toLowerCase() === '.mp4');
+  for (const file of clips) {
+    assert.deepEqual(inspectMp4(fs.readFileSync(path.join(ROOT, file))).problems, [], `${file} 帶有不該公開的資料`);
+    assert.match(file, /^photos\/calls\//, '短片只放在 photos/calls/');
+  }
+  // 這兩個資料夾裡除了圖片與短片，只有兩份對照用的 JSON；出現別種檔案時要先決定怎麼檢查它
+  const others = files.filter((f) => !CHECKS[path.extname(f).toLowerCase()] && !clips.includes(f));
   assert.deepEqual(others, ['photos/call-photos.json', 'photos/photos.json']);
 });
 
